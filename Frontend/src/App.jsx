@@ -9,6 +9,7 @@ import { useAuthStore } from "./stores/useAuthStore";
 import InventoryReal from "./InventoryReal";
 import {Navigate,useLocation,useNavigate} from "react-router-dom";
 import ObrasReal from "./ObrasReal";
+import PurchasesReal from "./PurchasesReal";
 
 const defaultUsersState={ users:[], roles:[], loading:false, loaded:false, error:'' };
 
@@ -355,7 +356,9 @@ if (
       />
     ),
 
-    purchases: (
+    purchases: auth ? (
+      <PurchasesReal />
+    ) : (
       <Purchases
         demo={demo}
         role={role}
