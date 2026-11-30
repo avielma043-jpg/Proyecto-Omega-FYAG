@@ -2,6 +2,7 @@
 import React, {
   useCallback,
   useEffect,
+  useRef,
   useState
 } from "react";
 
@@ -43,6 +44,18 @@ function getError(error) {
   return error.message || "Error de conexión.";
 }
 
+function crearLineaFactura(uid) {
+  return {
+    uid,
+    id_articulo: "",
+    cantidad: "1",
+    costo_base: "1000",
+    descuento_1: "0",
+    descuento_2: "0",
+    descuento_3: "0"
+  };
+}
+
 export default function PurchasesReal() {
   const [proveedores, setProveedores] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -58,6 +71,11 @@ export default function PurchasesReal() {
   const [loadingArticulos, setLoadingArticulos] = useState(true);
   const [savingDocumento, setSavingDocumento] = useState(false);
   const [showDocumentoForm, setShowDocumentoForm] = useState(false);
+  const siguienteLineaId = useRef(1);
+  const [lineasFactura, setLineasFactura] = useState([
+    crearLineaFactura(1)
+  ]);
+
 
 
   const cargarProveedores = useCallback(async () => {
@@ -120,6 +138,26 @@ useEffect(() => {
   cargarArticulos();
 }, [cargarArticulos]);
 
+
+  function agregarLineaFactura() {
+    const uid = ++siguienteLineaId.current;
+    setLineasFactura((lineas) => [
+      ...lineas,
+      crearLineaFactura(uid)
+    ]);
+  }
+
+  function actualizarLineaFactura(uid, campo, valor) {
+    setLineasFactura((lineas) => lineas.map((linea) =>
+      linea.uid === uid ? { ...linea, [campo]: valor } : linea
+    ));
+  }
+
+  function eliminarLineaFactura(uid) {
+    setLineasFactura((lineas) =>
+      lineas.length > 1 ? lineas.filter((linea) => linea.uid !== uid) : lineas
+    );
+  }
 
   async function handleCreateProveedor(event) {
     event.preventDefault();
@@ -197,102 +235,79 @@ useEffect(() => {
 
 async function handleCreateDocumento(event) {
   event.preventDefault();
-
   if (savingDocumento) return;
 
   const formulario = event.currentTarget;
   const form = new FormData(formulario);
-
   const proveedorId = Number(form.get("id_proveedor"));
-  const articuloId = Number(form.get("id_articulo"));
-  const cantidad = Number(form.get("cantidad"));
-  const costoBase = Number(form.get("costo_base"));
+  const descuentosGenerales = Number(form.get("descuentos_generales") || 0);
+  const descuentoAnticipado = Number(form.get("descuento_pago_anticipado") || 0);
+  const folio = String(form.get("folio") || "").trim();
+  const fechaIngreso = String(form.get("fecha_ingreso") || "");
 
-  const descuento1 = Number(form.get("descuento_1") || 0);
-  const descuento2 = Number(form.get("descuento_2") || 0);
-  const descuento3 = Number(form.get("descuento_3") || 0);
+  if (!Number.isInteger(proveedorId) || proveedorId <= 0 ||
+      !folio || !fechaIngreso ||
+      !Number.isSafeInteger(descuentosGenerales) || descuentosGenerales < 0 ||
+      !Number.isSafeInteger(descuentoAnticipado) || descuentoAnticipado < 0) {
+    setError("Revisa el proveedor, folio, fecha y descuentos generales.");
+    return;
+  }
 
-  const descuentosGenerales = Number(
-    form.get("descuentos_generales") || 0
-  );
+  const detalles = [];
+  for (const [indice, linea] of lineasFactura.entries()) {
+    const idArticulo = Number(linea.id_articulo);
+    const cantidad = Number(linea.cantidad);
+    const costoBase = Number(linea.costo_base);
+    const descuentos = [1, 2, 3].map((n) => Number(linea[`descuento_${n}`]));
 
-  const descuentoAnticipado = Number(
-    form.get("descuento_pago_anticipado") || 0
-  );
+    if (!Number.isInteger(idArticulo) || idArticulo <= 0 ||
+        !Number.isFinite(cantidad) || cantidad <= 0 ||
+        cantidad > 99999999.99 || Math.abs(cantidad * 100 - Math.round(cantidad * 100)) > 0.000001 ||
+        !Number.isSafeInteger(costoBase) || costoBase < 0 ||
+        descuentos.some((d) => !Number.isFinite(d) || d < 0 || d > 100)) {
+      setError(`Revisa artículo, cantidad, costo y descuentos de la línea ${indice + 1}.`);
+      return;
+    }
 
-  const descuentos = [
-    descuento1,
-    descuento2,
-    descuento3
-  ];
+    detalles.push({
+      id_articulo: idArticulo,
+      cantidad: cantidad.toFixed(2),
+      costo_base: costoBase,
+      descuento_1: (descuentos[0] / 100).toFixed(4),
+      descuento_2: (descuentos[1] / 100).toFixed(4),
+      descuento_3: (descuentos[2] / 100).toFixed(4)
+    });
+  }
 
-  if (
-    !Number.isInteger(proveedorId) ||
-    proveedorId <= 0 ||
-    !Number.isInteger(articuloId) ||
-    articuloId <= 0 ||
-    !Number.isFinite(cantidad) ||
-    cantidad <= 0 ||
-    !Number.isFinite(costoBase) ||
-    !Number.isInteger(costoBase) ||
-    costoBase < 0 ||
-    descuentos.some(
-      (d) => !Number.isFinite(d) || d < 0 || d > 100
-    ) ||
-    !Number.isInteger(descuentosGenerales) ||
-    descuentosGenerales < 0 ||
-    !Number.isInteger(descuentoAnticipado) ||
-    descuentoAnticipado < 0
-  ) {
-    setError(
-      "Revisa el proveedor, artículo, cantidad, costo y descuentos."
-    );
+  const ids = detalles.map((detalle) => detalle.id_articulo);
+  if (new Set(ids).size !== ids.length) {
+    setError("Cada artículo debe aparecer una sola vez en la factura. Ajusta la cantidad de su línea.");
     return;
   }
 
   const payload = {
     id_proveedor: proveedorId,
     tipo_documento: "Factura",
-    folio: String(form.get("folio") || "").trim(),
-    fecha_ingreso: String(form.get("fecha_ingreso") || ""),
+    folio,
+    fecha_ingreso: fechaIngreso,
     descuentos_generales: descuentosGenerales,
     descuento_pago_anticipado: descuentoAnticipado,
-
-    detalles: [
-      {
-        id_articulo: articuloId,
-        cantidad: cantidad.toFixed(2),
-        costo_base: costoBase,
-        descuento_1: (descuento1 / 100).toFixed(4),
-        descuento_2: (descuento2 / 100).toFixed(4),
-        descuento_3: (descuento3 / 100).toFixed(4)
-      }
-    ]
+    detalles
   };
-
-  if (!payload.folio || !payload.fecha_ingreso) {
-    setError("El folio y la fecha son obligatorios.");
-    return;
-  }
 
   setSavingDocumento(true);
   setError("");
   setSuccess("");
 
+  // La API del backend crea la factura y los ingresos Cardex en una sola operación.
+  // No registrar un segundo ingreso de inventario desde React.
   try {
     const documento = await createDocumento(payload);
-
-    formulario.reset();
     setShowDocumentoForm(false);
-
-    await Promise.all([
-      cargarDocumentos(),
-      cargarArticulos()
-    ]);
-
-    setSuccess(
-      `Factura registrada correctamente. Documento #${documento.id}.`
-    );
+    setLineasFactura([crearLineaFactura(++siguienteLineaId.current)]);
+    setSuccess(`Factura #${documento.id} registrada con ${detalles.length} artículo(s).`);
+    // Actualizar listas después de que la factura se haya guardado.
+    await Promise.all([cargarDocumentos(), cargarArticulos()]);
   } catch (err) {
     setError(getError(err));
   } finally {
@@ -530,6 +545,9 @@ async function handleCreateDocumento(event) {
               type="button"
               className="btn primary"
               onClick={() => {
+                if (showDocumentoForm) {
+                  setLineasFactura([crearLineaFactura(++siguienteLineaId.current)]);
+                }
                 setShowDocumentoForm(!showDocumentoForm);
                 setError("");
                 setSuccess("");
@@ -544,21 +562,16 @@ async function handleCreateDocumento(event) {
           <div>
             <h3>Nueva factura de compra</h3>
             <p className="helper">
-              Por ahora registraremos un artículo por factura. Al guardar,
-              Django actualizará automáticamente el stock y el Cardex.
+              Puedes agregar varios artículos a una factura. Al guardar, Django
+              actualizará el stock y el Cardex automáticamente.
             </p>
 
             <form onSubmit={handleCreateDocumento}>
               <div className="form-grid">
                 <div className="form-field">
                   <label htmlFor="compra-proveedor">Proveedor *</label>
-                  <select
-                    id="compra-proveedor"
-                    className="form-control"
-                    name="id_proveedor"
-                    defaultValue=""
-                    required
-                  >
+                  <select id="compra-proveedor" className="form-control"
+                    name="id_proveedor" defaultValue="" required>
                     <option value="" disabled>Selecciona un proveedor</option>
                     {proveedores.map((proveedor) => (
                       <option key={proveedor.id} value={proveedor.id}>
@@ -567,127 +580,97 @@ async function handleCreateDocumento(event) {
                     ))}
                   </select>
                 </div>
-
-                <div className="form-field">
-                  <label htmlFor="compra-articulo">Artículo de inventario *</label>
-                  <select
-                    id="compra-articulo"
-                    className="form-control"
-                    name="id_articulo"
-                    defaultValue=""
-                    required
-                    disabled={loadingArticulos}
-                  >
-                    <option value="" disabled>
-                      {loadingArticulos ? "Cargando artículos..." : "Selecciona un artículo"}
-                    </option>
-                    {articulos.map((articulo) => (
-                      <option key={articulo.id} value={articulo.id}>
-                        {articulo.codigo_interno} - {articulo.nombre}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 <div className="form-field">
                   <label htmlFor="compra-folio">Folio de factura *</label>
-                  <input
-                    id="compra-folio"
-                    className="form-control"
-                    name="folio"
-                    placeholder="FAC-PRUEBA-001"
-                    maxLength={50}
-                    required
-                  />
+                  <input id="compra-folio" className="form-control" name="folio"
+                    placeholder="FAC-PRUEBA-003" maxLength={50} required />
                 </div>
-
                 <div className="form-field">
                   <label htmlFor="compra-fecha">Fecha de ingreso *</label>
-                  <input
-                    id="compra-fecha"
-                    className="form-control"
-                    name="fecha_ingreso"
-                    type="date"
-                    defaultValue={fechaLocalISO()}
-                    required
-                  />
+                  <input id="compra-fecha" className="form-control" name="fecha_ingreso"
+                    type="date" defaultValue={fechaLocalISO()} required />
                 </div>
+              </div>
 
-                <div className="form-field">
-                  <label htmlFor="compra-cantidad">Cantidad *</label>
-                  <input
-                    id="compra-cantidad"
-                    className="form-control"
-                    name="cantidad"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    defaultValue="1"
-                    required
-                  />
+              <div className="page-heading" style={{ marginTop: 16 }}>
+                <div>
+                  <h3>Artículos de la factura ({lineasFactura.length})</h3>
+                  <p className="helper">Cada línea puede tener un costo y descuentos diferentes.</p>
                 </div>
+                <button type="button" className="btn ghost"
+                  onClick={agregarLineaFactura} disabled={savingDocumento}>
+                  + Agregar artículo
+                </button>
+              </div>
 
-                <div className="form-field">
-                  <label htmlFor="compra-costo">Costo base unitario (CLP) *</label>
-                  <input
-                    id="compra-costo"
-                    className="form-control"
-                    name="costo_base"
-                    type="number"
-                    min="0"
-                    step="1"
-                    defaultValue="1000"
-                    required
-                  />
-                </div>
-
-                {[1, 2, 3].map((n) => (
-                  <div className="form-field" key={n}>
-                    <label htmlFor={`compra-descuento-${n}`}>
-                      Descuento {n} (%)
-                    </label>
-                    <input
-                      id={`compra-descuento-${n}`}
-                      className="form-control"
-                      name={`descuento_${n}`}
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.01"
-                      defaultValue="0"
-                      required
-                    />
+              {lineasFactura.map((linea, indice) => (
+                <div key={linea.uid} className="card"
+                  style={{ background: "#f7faff", marginTop: 10, boxShadow: "none" }}>
+                  <div className="page-heading">
+                    <h3>Artículo {indice + 1}</h3>
+                    {lineasFactura.length > 1 && (
+                      <button className="btn danger" type="button"
+                        disabled={savingDocumento}
+                        onClick={() => eliminarLineaFactura(linea.uid)}>
+                        Quitar artículo
+                      </button>
+                    )}
                   </div>
-                ))}
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <label htmlFor={`compra-articulo-${linea.uid}`}>Artículo de inventario *</label>
+                      <select id={`compra-articulo-${linea.uid}`} className="form-control"
+                        value={linea.id_articulo} required disabled={loadingArticulos}
+                        onChange={(e) => actualizarLineaFactura(linea.uid, "id_articulo", e.target.value)}>
+                        <option value="" disabled>
+                          {loadingArticulos ? "Cargando artículos..." : "Selecciona un artículo"}
+                        </option>
+                        {articulos.map((articulo) => (
+                          <option key={articulo.id} value={articulo.id}>
+                            {articulo.codigo_interno} - {articulo.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor={`compra-cantidad-${linea.uid}`}>Cantidad *</label>
+                      <input id={`compra-cantidad-${linea.uid}`} className="form-control"
+                        type="number" min="0.01" step="0.01" required
+                        value={linea.cantidad}
+                        onChange={(e) => actualizarLineaFactura(linea.uid, "cantidad", e.target.value)} />
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor={`compra-costo-${linea.uid}`}>Costo base unitario (CLP) *</label>
+                      <input id={`compra-costo-${linea.uid}`} className="form-control"
+                        type="number" min="0" step="1" required
+                        value={linea.costo_base}
+                        onChange={(e) => actualizarLineaFactura(linea.uid, "costo_base", e.target.value)} />
+                    </div>
+                    {[1, 2, 3].map((n) => (
+                      <div className="form-field" key={n}>
+                        <label htmlFor={`compra-desc-${n}-${linea.uid}`}>Descuento {n} (%)</label>
+                        <input id={`compra-desc-${n}-${linea.uid}`} className="form-control"
+                          type="number" min="0" max="100" step="0.01" required
+                          value={linea[`descuento_${n}`]}
+                          onChange={(e) => actualizarLineaFactura(linea.uid, `descuento_${n}`, e.target.value)} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
 
+              <div className="form-grid">
                 <div className="form-field">
                   <label htmlFor="compra-general">Descuento general (CLP)</label>
-                  <input
-                    id="compra-general"
-                    className="form-control"
-                    name="descuentos_generales"
-                    type="number"
-                    min="0"
-                    step="1"
-                    defaultValue="0"
-                    required
-                  />
+                  <input id="compra-general" className="form-control"
+                    name="descuentos_generales" type="number"
+                    min="0" step="1" defaultValue="0" required />
                 </div>
-
                 <div className="form-field">
-                  <label htmlFor="compra-anticipado">
-                    Descuento por pago anticipado (CLP)
-                  </label>
-                  <input
-                    id="compra-anticipado"
-                    className="form-control"
-                    name="descuento_pago_anticipado"
-                    type="number"
-                    min="0"
-                    step="1"
-                    defaultValue="0"
-                    required
-                  />
+                  <label htmlFor="compra-anticipado">Descuento por pago anticipado (CLP)</label>
+                  <input id="compra-anticipado" className="form-control"
+                    name="descuento_pago_anticipado" type="number"
+                    min="0" step="1" defaultValue="0" required />
                 </div>
               </div>
 
@@ -697,15 +680,9 @@ async function handleCreateDocumento(event) {
               {!loadingArticulos && articulos.length === 0 && (
                 <p role="alert">Primero debes crear un artículo en Inventario.</p>
               )}
-
-              <button
-                className="btn primary"
-                type="submit"
-                disabled={
-                  savingDocumento || loadingArticulos ||
-                  loading || proveedores.length === 0 || articulos.length === 0
-                }
-              >
+              <button className="btn primary" type="submit"
+                disabled={savingDocumento || loadingArticulos || loading ||
+                  proveedores.length === 0 || articulos.length === 0}>
                 {savingDocumento ? "Registrando factura..." : "Guardar factura en PostgreSQL"}
               </button>
             </form>
