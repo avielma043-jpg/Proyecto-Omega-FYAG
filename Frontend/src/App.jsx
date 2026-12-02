@@ -10,6 +10,9 @@ import InventoryReal from "./InventoryReal";
 import {Navigate,useLocation,useNavigate} from "react-router-dom";
 import ObrasReal from "./ObrasReal";
 import PurchasesReal from "./PurchasesReal";
+import DashboardReal from "./DashboardReal";
+import ClientesFinanzasReal from "./ClientesFinanzasReal";
+import ReportesReal from "./ReportesReal";
 
 const defaultUsersState={ users:[], roles:[], loading:false, loaded:false, error:'' };
 
@@ -333,7 +336,13 @@ if (
   };
 
   const erpPages = {
-    dashboard: (
+    dashboard: auth ? (
+      <DashboardReal
+        role={role}
+        go={go}
+        openTech={() => navigate("/tech")}
+      />
+    ) : (
       <Dashboard
         demo={demo}
         role={role}
@@ -380,7 +389,9 @@ if (
     ),
 
 
-    finance: (
+    finance: auth ? (
+      <ClientesFinanzasReal />
+    ) : (
       <Finance
         demo={demo}
         role={role}
@@ -388,7 +399,7 @@ if (
       />
     ),
 
-    reports: <Reports demo={demo} />,
+    reports: auth ? <ReportesReal /> : <Reports demo={demo} />,
   };
 
   return (
@@ -530,12 +541,20 @@ if (
               )
             ) : (
               erpPages[nav] || (
-                <Dashboard
-                  demo={demo}
-                  role={role}
-                  go={go}
-                  openTech={() => navigate("/tech")}
-                />
+                auth ? (
+                  <DashboardReal
+                    role={role}
+                    go={go}
+                    openTech={() => navigate("/tech")}
+                  />
+                ) : (
+                  <Dashboard
+                    demo={demo}
+                    role={role}
+                    go={go}
+                    openTech={() => navigate("/tech")}
+                  />
+                )
               )
             )}
           </main>
