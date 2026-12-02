@@ -1,113 +1,393 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Stat, Tag } from "./ui";
+import { money } from "./data";
+import { useAuthStore } from "./stores/useAuthStore";
+import {
+  getObras,
+  createObra,
+  updateObra,
+  getClientesParaObras,
+  getTecnicosParaObras,
+  getPresupuestosParaObras,
+} from "./services/obrasApi";
 
-import React, {
-  useCallback,
-  useEffect,
-  useState
-} from "react";
+const ESTADOS = ["En proceso", "Suspendida", "Finalizada", "Cancelada"];
+const ROLES_EDITOR = ["Administrador General", "Administración", "Supervisor de Obras"];
 
-import { getObras } from "./services/obrasApi";
+function getLista(respuesta) {
+  if (Array.isArray(respuesta)) return { items: respuesta, total: respuesta.length };
+  if (Array.isArray(respuesta?.results)) {
+    return { items: respuesta.results, total: Number(respuesta.count ?? respuesta.results.length) };
+  }
+  throw new Error("Django devolvió un listado con formato desconocido.");
+}
+
+function mensajeError(error) {
+  const data = error?.response?.data;
+  const codigo = error?.response?.status;
+  if (codigo === 401) return "Tu sesión ha vencido. Vuelve a iniciar sesión.";
+  if (codigo === 403) return "El perfil actual no tiene permisos para esta operación.";
+  if (Array.isArray(data?.errores)) return data.errores.join(" · ");
+  if (typeof data?.errores === "string") return data.errores;
+  if (typeof data?.detail === "string") return data.detail;
+  if (data && typeof data === "object") {
+    return Object.entries(data).map(([campo, valor]) => {
+      const descripcion = Array.isArray(valor) ? valor.join(", ") : String(valor);
+      return `${campo}: ${descripcion}`;
+    }).join(" | ");
+  }
+  return error?.message || "No fue posible comunicarse con Django.";
+}
+
+function textoFecha(fecha) {
+  if (!fecha) return "—";
+  const partes = String(fecha).split("-");
+  return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : String(fecha);
+}
+
+function estadoClase(estado) {
+  if (estado === "Finalizada") return "green";
+  if (estado === "Suspendida") return "orange";
+  if (estado === "Cancelada") return "red";
+  return "blue";
+}
 
 export default function ObrasReal() {
-  const [obras, setObras] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const sesion = useAuthStore((s) => s.session);
+  const puedeEditar = ROLES_EDITOR.includes(sesion?.nombre_rol);
 
-  const cargarObras = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const [obras, setObras] = useState(null);
+  const [clientes, setClientes] = useState(null);
+  const [tecnicos, setTecnicos] = useState(null);
+  const [presupuestos, setPresupuestos] = useState(null);
+  const [erroresCarga, setErroresCarga] = useState({});
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [mostrarNuevo, setMostrarNuevo] = useState(false);
+  const [clienteNuevo, setClienteNuevo] = useState("");
+  const [obraSeleccionadaId, setObraSeleccionadaId] = useState(null);
+  const [tecnicoEdicion, setTecnicoEdicion] = useState("");
+  const [estadoDestino, setEstadoDestino] = useState("");
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroEstado, setFiltroEstado] = useState("Todos");
 
-    try {
-      const data = await getObras();
-
-      const lista = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.results)
-          ? data.results
-          : [];
-
-      setObras(lista);
-    } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-        err.message ||
-        "No fue posible consultar las obras."
-      );
-    } finally {
-      setLoading(false);
-    }
+  const cargarTodo = useCallback(async () => {
+    setCargando(true);
+    const peticiones = [
+      ["Obras", getObras, setObras],
+      ["Clientes", getClientesParaObras, setClientes],
+      ["Técnicos", getTecnicosParaObras, setTecnicos],
+      ["Presupuestos", getPresupuestosParaObras, setPresupuestos],
+    ];
+    const respuestas = await Promise.allSettled(peticiones.map(([, fn]) => fn()));
+    const siguientesErrores = {};
+    respuestas.forEach((resultado, indice) => {
+      const [nombre, , actualizar] = peticiones[indice];
+      try {
+        if (resultado.status === "rejected") throw resultado.reason;
+        actualizar(getLista(resultado.value));
+      } catch (error) {
+        actualizar(null);
+        siguientesErrores[nombre] = mensajeError(error);
+      }
+    });
+    setErroresCarga(siguientesErrores);
+    setCargando(false);
   }, []);
 
+  useEffect(() => { cargarTodo(); }, [cargarTodo]);
+
+  const clientesPorId = useMemo(
+    () => new Map((clientes?.items || []).map((c) => [Number(c.id), c])), [clientes]
+  );
+  const tecnicosPorId = useMemo(
+    () => new Map((tecnicos?.items || []).map((t) => [Number(t.id_usuario), t])), [tecnicos]
+  );
+  const presupuestosPorId = useMemo(
+    () => new Map((presupuestos?.items || []).map((p) => [Number(p.id), p])), [presupuestos]
+  );
+
+  const obraElegida = useMemo(() => (obras?.items || []).find(
+    (o) => Number(o.id) === Number(obraSeleccionadaId)
+  ), [obras, obraSeleccionadaId]);
+
   useEffect(() => {
-    cargarObras();
-  }, [cargarObras]);
+    setTecnicoEdicion(obraElegida?.id_tecnico ? String(obraElegida.id_tecnico) : "");
+    setEstadoDestino(obraElegida?.estado || "En proceso");
+  }, [obraElegida?.id, obraElegida?.id_tecnico, obraElegida?.estado]);
+
+  const obrasFiltradas = useMemo(() => (obras?.items || []).filter((obra) => {
+    const coincideEstado = filtroEstado === "Todos" || obra.estado === filtroEstado;
+    const nombreCliente = clientesPorId.get(Number(obra.id_cliente))?.razon_social || "";
+    const nombreTecnico = tecnicosPorId.get(Number(obra.id_tecnico))?.username || "";
+    const texto = `${obra.id} ${obra.tipo_servicio} ${nombreCliente} ${nombreTecnico}`.toLowerCase();
+    return coincideEstado && texto.includes(busqueda.trim().toLowerCase());
+  }), [obras, filtroEstado, busqueda, clientesPorId, tecnicosPorId]);
+
+  const listaObras = obras?.items || [];
+  const enProceso = listaObras.filter((o) => o.estado === "En proceso").length;
+  const finalizadas = listaObras.filter((o) => o.estado === "Finalizada").length;
+  const sinTecnico = listaObras.filter((o) => !o.id_tecnico).length;
+  const presupuestosElegibles = (presupuestos?.items || []).filter(
+    (p) => p.estado === "Aprobado" && Number(p.id_cliente) === Number(clienteNuevo)
+  );
+
+  async function crearNuevaObra(event) {
+    event.preventDefault();
+    if (guardando || !puedeEditar) return;
+    const datos = new FormData(event.currentTarget);
+    const cliente = Number(datos.get("id_cliente"));
+    const tipo = String(datos.get("tipo_servicio") || "").trim();
+    const tecnicoValor = String(datos.get("id_tecnico") || "");
+    const presupuestoValor = String(datos.get("id_presupuesto") || "");
+    const tecnico = tecnicoValor ? Number(tecnicoValor) : null;
+    const presupuesto = presupuestoValor ? Number(presupuestoValor) : null;
+
+    if (!clientesPorId.has(cliente) || !tipo || tipo.length > 100 ||
+        (tecnico !== null && !tecnicosPorId.has(tecnico))) {
+      setFormError("Selecciona un cliente, un técnico válido y completa el tipo de servicio.");
+      return;
+    }
+    if (presupuesto !== null) {
+      const p = presupuestosPorId.get(presupuesto);
+      if (!p || p.estado !== "Aprobado" || Number(p.id_cliente) !== cliente) {
+        setFormError("El presupuesto debe estar aprobado y pertenecer al mismo cliente.");
+        return;
+      }
+    }
+
+    setGuardando(true); setFormError(""); setAviso("");
+    try {
+      const nueva = await createObra({
+        id_cliente: cliente,
+        id_tecnico: tecnico,
+        id_presupuesto: presupuesto,
+        tipo_servicio: tipo,
+        estado: "En proceso",
+      });
+      setMostrarNuevo(false);
+      setClienteNuevo("");
+      setObraSeleccionadaId(nueva.id);
+      setAviso(`Obra #${nueva.id} registrada correctamente en PostgreSQL.`);
+      try { await cargarTodo(); } catch { /* El registro ya fue guardado. */ }
+    } catch (error) {
+      setFormError(mensajeError(error));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function guardarTecnico(event) {
+    event.preventDefault();
+    if (guardando || !puedeEditar || !obraElegida) return;
+    const tecnico = tecnicoEdicion ? Number(tecnicoEdicion) : null;
+    if (tecnico !== null && !tecnicosPorId.has(tecnico)) {
+      setFormError("Selecciona un técnico existente y activo.");
+      return;
+    }
+    setGuardando(true); setFormError(""); setAviso("");
+    try {
+      await updateObra(obraElegida.id, { id_tecnico: tecnico });
+      setAviso(`Asignación de la obra #${obraElegida.id} actualizada.`);
+      await cargarTodo();
+    } catch (error) { setFormError(mensajeError(error)); }
+    finally { setGuardando(false); }
+  }
+
+  async function cambiarEstado(event) {
+    event.preventDefault();
+    if (guardando || !puedeEditar || !obraElegida || estadoDestino === obraElegida.estado) return;
+    if (!ESTADOS.includes(estadoDestino)) return;
+    if (!window.confirm(`¿Cambiar la obra #${obraElegida.id} de "${obraElegida.estado}" a "${estadoDestino}"?`)) return;
+    setGuardando(true); setFormError(""); setAviso("");
+    try {
+      await updateObra(obraElegida.id, { estado: estadoDestino });
+      setAviso(`Obra #${obraElegida.id}: nuevo estado "${estadoDestino}".`);
+      await cargarTodo();
+    } catch (error) {
+      setFormError(mensajeError(error));
+    } finally { setGuardando(false); }
+  }
+
+  function seleccionarObra(obra) {
+    setObraSeleccionadaId(obra.id);
+    setFormError(""); setAviso("");
+  }
+
+  const nombreTecnico = (id) => {
+    if (!id) return "Sin asignar";
+    const t = tecnicosPorId.get(Number(id));
+    if (!t) return `Técnico #${id}`;
+    return [t.first_name, t.last_name].filter(Boolean).join(" ") || t.username;
+  };
 
   return (
     <div>
-      <div className="page-heading">
+      <div className="page-head">
         <div>
-          <h2>Obras y Técnicos</h2>
-          <p>
-            Obras registradas en PostgreSQL.
-          </p>
+          <div className="eyebrow">PROYECTO OMEGA / DATOS REALES</div>
+          <h2 className="page-title">Obras y Técnicos</h2>
+          <p className="page-description">Gestión de obras con clientes y técnicos registrados en Django y PostgreSQL.</p>
+        </div>
+        <div className="page-actions">
+          <button type="button" className="btn ghost" disabled={cargando || guardando} onClick={cargarTodo}>
+            {cargando ? "Actualizando..." : "Actualizar"}
+          </button>
+          {puedeEditar && <button type="button" className="btn primary" onClick={() => {
+            setMostrarNuevo((v) => !v); setFormError(""); setAviso("");
+          }}>{mostrarNuevo ? "Cancelar" : "+ Nueva obra"}</button>}
+        </div>
+      </div>
+
+      {aviso && <div role="status" className="success-banner" style={{ marginBottom: 15 }}>{aviso}</div>}
+      {formError && <div role="alert" className="error-banner" style={{ marginBottom: 15 }}>{formError}</div>}
+      {Object.entries(erroresCarga).map(([seccion, mensaje]) => (
+        <div className="error-banner" role="alert" key={seccion} style={{ marginBottom: 10 }}>
+          No se pudo cargar {seccion}: {mensaje}
+        </div>
+      ))}
+      {cargando && <p className="helper" role="status">Consultando información del servidor...</p>}
+
+      <div className="stat-grid">
+        <Stat title="Obras registradas" value={obras ? obras.total : "—"} meta="Registros de PostgreSQL" icon="♧" />
+        <Stat title="En proceso" value={obras ? enProceso : "—"} meta="Obras cargadas" icon="◷" accent="#12a278" />
+        <Stat title="Finalizadas" value={obras ? finalizadas : "—"} meta="Obras cargadas" icon="✓" accent="#3b82f6" />
+        <Stat title="Sin técnico" value={obras ? sinTecnico : "—"} meta="Requieren asignación" icon="!" accent="#ec9a25" />
+      </div>
+
+      {mostrarNuevo && puedeEditar && <div className="card" style={{ marginBottom: 18 }}>
+        <h3>Registrar obra</h3>
+        <p className="helper">Se creará en estado "En proceso". Un presupuesto es opcional y debe estar aprobado.</p>
+        <form onSubmit={crearNuevaObra}>
+          <div className="form-grid">
+            <div className="form-field">
+              <label htmlFor="obra-cliente">Cliente mandante *</label>
+              <select id="obra-cliente" className="form-control" name="id_cliente" value={clienteNuevo}
+                onChange={(e) => setClienteNuevo(e.target.value)} required disabled={!clientes?.items.length}>
+                <option value="" disabled>Selecciona un cliente</option>
+                {(clientes?.items || []).map((c) => <option key={c.id} value={c.id}>{c.razon_social} ({c.rut})</option>)}
+              </select>
+            </div>
+            <div className="form-field">
+              <label htmlFor="obra-tipo">Tipo de servicio *</label>
+              <input id="obra-tipo" className="form-control" name="tipo_servicio" maxLength={100}
+                placeholder="Ej.: Mantención de cámara frigorífica" required />
+            </div>
+            <div className="form-field">
+              <label htmlFor="obra-tecnico">Técnico asignado</label>
+              <select id="obra-tecnico" className="form-control" name="id_tecnico" defaultValue="">
+                <option value="">Sin asignar por ahora</option>
+                {(tecnicos?.items || []).map((t) => <option key={t.id_usuario} value={t.id_usuario}>
+                  {[t.first_name, t.last_name].filter(Boolean).join(" ") || t.username} ({t.username})
+                </option>)}
+              </select>
+            </div>
+            <div className="form-field">
+              <label htmlFor="obra-presupuesto">Presupuesto aprobado del cliente (opcional)</label>
+              <select key={clienteNuevo} id="obra-presupuesto" className="form-control" name="id_presupuesto" defaultValue="">
+                <option value="">Sin presupuesto asociado</option>
+                {presupuestosElegibles.map((p) => <option key={p.id} value={p.id}>#{p.id} — {money(p.monto_total)}</option>)}
+              </select>
+            </div>
+          </div>
+          {!clientes?.items.length && <p className="helper" role="status">Primero crea un cliente en Clientes y Finanzas.</p>}
+          {tecnicos && tecnicos.items.length === 0 && <p className="helper">No hay técnicos activos. Puedes crear la obra y asignar uno después desde Usuarios y Seguridad.</p>}
+          <button type="submit" className="btn primary" disabled={guardando || cargando || !clientes?.items.length}>
+            {guardando ? "Guardando..." : "Guardar obra en PostgreSQL"}
+          </button>
+        </form>
+      </div>}
+
+      <div className="card" style={{ marginBottom: 18 }}>
+        <div className="page-heading"><h3>Obras registradas</h3><span className="helper">{obrasFiltradas.length} visibles</span></div>
+        <div className="toolbar">
+          <input className="form-control search" aria-label="Buscar obras" value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por ID, servicio, cliente o técnico" />
+          <select className="form-control" style={{ maxWidth: 220 }} aria-label="Filtrar por estado"
+            value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
+            <option>Todos</option>{ESTADOS.map((e) => <option key={e}>{e}</option>)}
+          </select>
+        </div>
+        {obras && <div className="table-scroll"><table className="data-table">
+          <thead><tr><th>ID</th><th>Servicio</th><th>Cliente</th><th>Técnico</th><th>Estado</th><th>Fecha</th><th>Acciones</th></tr></thead>
+          <tbody>{obrasFiltradas.map((obra) => <tr key={obra.id}>
+            <td>#{obra.id}</td>
+            <td><strong>{obra.tipo_servicio}</strong></td>
+            <td>{clientesPorId.get(Number(obra.id_cliente))?.razon_social || `Cliente #${obra.id_cliente}`}</td>
+            <td>{nombreTecnico(obra.id_tecnico)}</td>
+            <td><span className={`tag ${estadoClase(obra.estado)}`}>{obra.estado}</span></td>
+            <td>{textoFecha(obra.fecha_creacion)}</td>
+            <td><button type="button" className="btn ghost tiny" onClick={() => seleccionarObra(obra)}>
+              {Number(obraSeleccionadaId) === Number(obra.id) ? "Seleccionada" : "Ver / Gestionar"}
+            </button></td>
+          </tr>)}</tbody>
+        </table></div>}
+        {obras && obrasFiltradas.length === 0 && <p className="helper">No hay obras que coincidan con los filtros.</p>}
+        {obras && obras.total > obras.items.length && <p className="helper">
+          Mostrando {obras.items.length} de {obras.total} obras; el servidor devolvió una página de resultados.
+        </p>}
+      </div>
+
+      {obraElegida && <div className="card" style={{ marginBottom: 18 }}>
+        <div className="page-heading">
+          <div>
+            <h3>Detalle de la obra #{obraElegida.id}</h3>
+            <p className="helper">{obraElegida.tipo_servicio}</p>
+          </div>
+          <button type="button" className="btn ghost" onClick={() => setObraSeleccionadaId(null)}>Cerrar detalle</button>
+        </div>
+        <div className="form-grid" style={{ marginBottom: 12 }}>
+          <div className="form-field"><label>Cliente mandante</label><strong>{clientesPorId.get(Number(obraElegida.id_cliente))?.razon_social || `Cliente #${obraElegida.id_cliente}`}</strong></div>
+          <div className="form-field"><label>Estado actual</label><span><span className={`tag ${estadoClase(obraElegida.estado)}`}>{obraElegida.estado}</span></span></div>
+          <div className="form-field"><label>Técnico asignado</label><strong>{nombreTecnico(obraElegida.id_tecnico)}</strong></div>
+          <div className="form-field"><label>Presupuesto asociado</label><strong>{obraElegida.id_presupuesto
+            ? `#${obraElegida.id_presupuesto} — ${money(presupuestosPorId.get(Number(obraElegida.id_presupuesto))?.monto_total ?? 0)}`
+            : "Sin presupuesto"}</strong></div>
         </div>
 
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={cargarObras}
-          disabled={loading}
-        >
-          Actualizar
-        </button>
-      </div>
-
-      <div className="card">
-        <h3>Obras registradas: {obras.length}</h3>
-
-        {loading && <p>Cargando obras...</p>}
-
-        {error && (
-          <p role="alert">Error: {error}</p>
-        )}
-
-        {!loading && !error && (
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Tipo de servicio</th>
-                  <th>Cliente</th>
-                  <th>Técnico</th>
-                  <th>Estado</th>
-                  <th>Fecha</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {obras.map((obra) => (
-                  <tr key={obra.id}>
-                    <td>{obra.id}</td>
-                    <td>{obra.tipo_servicio}</td>
-                    <td>{obra.id_cliente}</td>
-                    <td>
-                      {obra.id_tecnico ?? "Sin asignar"}
-                    </td>
-                    <td>{obra.estado}</td>
-                    <td>{obra.fecha_creacion}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {obras.length === 0 && (
-              <p>
-                No existen obras registradas todavía.
-              </p>
-            )}
+        {puedeEditar ? <div className="grid-2 equal" style={{ marginTop: 14 }}>
+          <div className="card" style={{ boxShadow: "none" }}>
+            <h3>Asignar o cambiar técnico</h3>
+            <form onSubmit={guardarTecnico}>
+              <div className="form-field">
+                <label htmlFor="obra-edit-tecnico">Técnico activo</label>
+                <select id="obra-edit-tecnico" className="form-control" value={tecnicoEdicion}
+                  onChange={(e) => setTecnicoEdicion(e.target.value)}>
+                  <option value="">Sin técnico asignado</option>
+                  {(tecnicos?.items || []).map((t) => <option key={t.id_usuario} value={t.id_usuario}>
+                    {[t.first_name, t.last_name].filter(Boolean).join(" ") || t.username} ({t.username})
+                  </option>)}
+                </select>
+              </div>
+              <button type="submit" className="btn primary" disabled={guardando || cargando || !tecnicos || tecnicoEdicion === String(obraElegida.id_tecnico ?? "")}>
+                {guardando ? "Guardando..." : "Guardar asignación"}
+              </button>
+            </form>
           </div>
-        )}
-      </div>
+          <div className="card" style={{ boxShadow: "none" }}>
+            <h3>Gestionar estado</h3>
+            <form onSubmit={cambiarEstado}>
+              <div className="form-field">
+                <label htmlFor="obra-edit-estado">Nuevo estado</label>
+                <select id="obra-edit-estado" className="form-control" value={estadoDestino} onChange={(e) => setEstadoDestino(e.target.value)}>
+                  {ESTADOS.map((e) => <option key={e} value={e}>{e}</option>)}
+                </select>
+              </div>
+              <button type="submit" className="btn primary" disabled={guardando || cargando || estadoDestino === obraElegida.estado}>
+                {guardando ? "Guardando..." : "Cambiar estado"}
+              </button>
+            </form>
+          </div>
+        </div> : <p className="helper">Tu rol puede consultar las obras, pero no modificarlas.</p>}
+
+        <div className="test-banner" style={{ marginTop: 18 }}>
+          <strong>Condiciones para finalizar una obra:</strong> Django exige técnico asignado, hoja de servicio firmada,
+          horas trabajadas y al menos un egreso de material vinculado a la obra. Si intentas finalizar antes,
+          mostraremos el motivo que devuelve el servidor sin alterar el estado.
+        </div>
+      </div>}
     </div>
   );
 }
