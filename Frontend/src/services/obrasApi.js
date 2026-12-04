@@ -31,3 +31,28 @@ export async function getPresupuestosParaObras() {
   const { data } = await apiClient.get("obras/presupuestos/");
   return data;
 }
+
+// Registro de horas, hojas y comprobantes de las obras.
+export async function getHorasTrabajadas() {
+  const { data } = await apiClient.get("obras/horas-trabajadas/");
+  return data;
+}
+export async function registrarHorasTrabajadas(payload) {
+  const { data } = await apiClient.post("obras/horas-trabajadas/", payload);
+  return data;
+}
+export async function getHojasServicio() {
+  const { data } = await apiClient.get("obras/hojas-servicio/");
+  return data;
+}
+export async function registrarHojaServicio(payload) {
+  const { data } = await apiClient.post("obras/hojas-servicio/", payload);
+  return data;
+}
+export async function descargarPDFHojaServicio(id) {
+  const { data } = await apiClient.get(`reportes/exportar/hoja-servicio-pdf/${encodeURIComponent(id)}/`, {
+    responseType: "blob",
+    timeout: 30000,
+  });
+  return data;
+}

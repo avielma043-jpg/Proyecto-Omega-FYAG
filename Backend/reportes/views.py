@@ -16,7 +16,6 @@ from reportlab.lib.pagesizes import letter
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib import colors
-from reportlab.lib.utils import ImageReader
 
 
 from datetime import datetime
@@ -202,9 +201,8 @@ class ExportarHojaServicioPDFAPIView(APIView):
                 base64_str = hoja.firma_canvas_base64.split('base64,')[-1]
                 image_data = base64.b64decode(base64_str)
                 img_buffer = BytesIO(image_data)
-                img_reader = ImageReader(img_buffer)
                 
-                elements.append(Image(img_reader, width=200, height=100))
+                elements.append(Image(img_buffer, width=200, height=100))
                 elements.append(Paragraph("Firma Electrónica de Conformidad del Cliente", styles['Normal']))
             except Exception as e:
                 elements.append(Paragraph("[Error de formato al procesar la firma táctil]", styles['Normal']))

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Stat, Tag } from "./ui";
 import { money } from "./data";
+import ObrasOperaciones from "./ObrasOperaciones";
 import { useAuthStore } from "./stores/useAuthStore";
 import {
   getObras,
@@ -19,7 +20,7 @@ function getLista(respuesta) {
   if (Array.isArray(respuesta?.results)) {
     return { items: respuesta.results, total: Number(respuesta.count ?? respuesta.results.length) };
   }
-  throw new Error("Django devolvió un listado con formato desconocido.");
+  throw new Error("No fue posible interpretar la información recibida.");
 }
 
 function mensajeError(error) {
@@ -36,7 +37,7 @@ function mensajeError(error) {
       return `${campo}: ${descripcion}`;
     }).join(" | ");
   }
-  return error?.message || "No fue posible comunicarse con Django.";
+  return error?.message || "No fue posible completar la operación.";
 }
 
 function textoFecha(fecha) {
@@ -170,7 +171,7 @@ export default function ObrasReal() {
       setMostrarNuevo(false);
       setClienteNuevo("");
       setObraSeleccionadaId(nueva.id);
-      setAviso(`Obra #${nueva.id} registrada correctamente en PostgreSQL.`);
+      setAviso(`Obra #${nueva.id} registrada correctamente.`);
       try { await cargarTodo(); } catch { /* El registro ya fue guardado. */ }
     } catch (error) {
       setFormError(mensajeError(error));
@@ -227,9 +228,9 @@ export default function ObrasReal() {
     <div>
       <div className="page-head">
         <div>
-          <div className="eyebrow">PROYECTO OMEGA / DATOS REALES</div>
+          <div className="eyebrow">PROYECTO OMEGA / GESTIÓN DE OBRAS</div>
           <h2 className="page-title">Obras y Técnicos</h2>
-          <p className="page-description">Gestión de obras con clientes y técnicos registrados en Django y PostgreSQL.</p>
+          <p className="page-description">Organiza trabajos, equipos y materiales, y consulta el avance de cada obra.</p>
         </div>
         <div className="page-actions">
           <button type="button" className="btn ghost" disabled={cargando || guardando} onClick={cargarTodo}>
@@ -248,10 +249,10 @@ export default function ObrasReal() {
           No se pudo cargar {seccion}: {mensaje}
         </div>
       ))}
-      {cargando && <p className="helper" role="status">Consultando información del servidor...</p>}
+      {cargando && <p className="helper" role="status">Cargando información...</p>}
 
       <div className="stat-grid">
-        <Stat title="Obras registradas" value={obras ? obras.total : "—"} meta="Registros de PostgreSQL" icon="♧" />
+        <Stat title="Obras registradas" value={obras ? obras.total : "—"} meta="Total de obras" icon="♧" />
         <Stat title="En proceso" value={obras ? enProceso : "—"} meta="Obras cargadas" icon="◷" accent="#12a278" />
         <Stat title="Finalizadas" value={obras ? finalizadas : "—"} meta="Obras cargadas" icon="✓" accent="#3b82f6" />
         <Stat title="Sin técnico" value={obras ? sinTecnico : "—"} meta="Requieren asignación" icon="!" accent="#ec9a25" />
@@ -295,7 +296,7 @@ export default function ObrasReal() {
           {!clientes?.items.length && <p className="helper" role="status">Primero crea un cliente en Clientes y Finanzas.</p>}
           {tecnicos && tecnicos.items.length === 0 && <p className="helper">No hay técnicos activos. Puedes crear la obra y asignar uno después desde Usuarios y Seguridad.</p>}
           <button type="submit" className="btn primary" disabled={guardando || cargando || !clientes?.items.length}>
-            {guardando ? "Guardando..." : "Guardar obra en PostgreSQL"}
+            {guardando ? "Guardando..." : "Guardar obra"}
           </button>
         </form>
       </div>}
@@ -382,11 +383,7 @@ export default function ObrasReal() {
           </div>
         </div> : <p className="helper">Tu rol puede consultar las obras, pero no modificarlas.</p>}
 
-        <div className="test-banner" style={{ marginTop: 18 }}>
-          <strong>Condiciones para finalizar una obra:</strong> Django exige técnico asignado, hoja de servicio firmada,
-          horas trabajadas y al menos un egreso de material vinculado a la obra. Si intentas finalizar antes,
-          mostraremos el motivo que devuelve el servidor sin alterar el estado.
-        </div>
+        <ObrasOperaciones key={obraElegida.id} obra={obraElegida} sesion={sesion} />
       </div>}
     </div>
   );

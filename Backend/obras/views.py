@@ -3,7 +3,7 @@ Vistas de Obras, Presupuestos y Terreno. Incluye la Máquina de Estados de FYAG.
 """
 from django.db import IntegrityError
 from rest_framework import generics, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.response import Response
 
 from .models import ClienteMandante, Presupuesto, Obra, HojaServicio, HorasTrabajadas, ContactoCliente
@@ -98,9 +98,22 @@ class HojaServicioListCreateAPIView(generics.ListCreateAPIView):
     serializer_class = HojaServicioSerializer
     permission_classes = [CanManageTerreno]
 
+    def get_queryset(self):
+        """Un técnico solo consulta las hojas de las obras a su cargo."""
+        usuario = self.request.user
+        queryset = super().get_queryset()
+        if not usuario.is_superuser and usuario.rol and usuario.rol.nombre_rol == Rol.TECNICO:
+            return queryset.filter(id_obra__id_tecnico=usuario)
+        return queryset
+
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        usuario = request.user
+        if not usuario.is_superuser and usuario.rol and usuario.rol.nombre_rol == Rol.TECNICO:
+            obra = serializer.validated_data['id_obra']
+            if obra.id_tecnico_id != usuario.id_usuario:
+                raise PermissionDenied("Solo puedes registrar hojas de servicio de tus obras asignadas.")
 
         client_uuid = serializer.validated_data.get('client_uuid')
         if client_uuid:
@@ -124,6 +137,23 @@ class HorasTrabajadasListCreateAPIView(generics.ListCreateAPIView):
     queryset = HorasTrabajadas.objects.all().order_by('-id')
     serializer_class = HorasTrabajadasSerializer
     permission_classes = [CanManageTerreno]
+
+    def get_queryset(self):
+        """Un técnico solo consulta horas de trabajos que tiene asignados."""
+        usuario = self.request.user
+        queryset = super().get_queryset()
+        if not usuario.is_superuser and usuario.rol and usuario.rol.nombre_rol == Rol.TECNICO:
+            return queryset.filter(id_obra__id_tecnico=usuario)
+        return queryset
+
+    def perform_create(self, serializer):
+        usuario = self.request.user
+        if not usuario.is_superuser and usuario.rol and usuario.rol.nombre_rol == Rol.TECNICO:
+            obra = serializer.validated_data['id_obra']
+            tecnico = serializer.validated_data['id_tecnico']
+            if obra.id_tecnico_id != usuario.id_usuario or tecnico.id_usuario != usuario.id_usuario:
+                raise PermissionDenied("Solo puedes registrar tus horas en las obras asignadas a tu cuenta.")
+        serializer.save()
 
 
 class ContactoClienteListCreateAPIView(generics.ListCreateAPIView):
