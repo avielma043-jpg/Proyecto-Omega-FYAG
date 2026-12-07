@@ -105,3 +105,28 @@ class HorasTrabajadas(models.Model):
 
     class Meta:
         db_table = 'obras_horas_trabajadas'
+
+class SolicitudServicio(models.Model):
+    """Solicitud pública de atención; no crea clientes, presupuestos u obras automáticamente."""
+    ESTADOS = [
+        ('Nueva', 'Nueva'),
+        ('En revisión', 'En revisión'),
+        ('Contactada', 'Contactada'),
+        ('Cerrada', 'Cerrada'),
+        ('Descartada', 'Descartada'),
+    ]
+    nombre = models.CharField(max_length=120)
+    empresa = models.CharField(max_length=150, blank=True, default='')
+    email = models.EmailField(max_length=254)
+    telefono = models.CharField(max_length=25)
+    comuna = models.CharField(max_length=100)
+    tipo_servicio = models.CharField(max_length=60)
+    descripcion = models.TextField(max_length=2000)
+    acepta_contacto = models.BooleanField(default=False)
+    estado = models.CharField(max_length=24, choices=ESTADOS, default='Nueva')
+    nota_interna = models.TextField(blank=True, default='')
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'obras_solicitud_servicio'
+        ordering = ['-fecha_creacion']

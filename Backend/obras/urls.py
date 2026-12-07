@@ -15,10 +15,14 @@ from .views import (
 )
 
 from core.views_lookups import ClientesLookupAPIView
+from .views_solicitudes import SolicitudPublicaAPIView, SolicitudListaAPIView, SolicitudDetalleAPIView
 
 app_name = 'obras'
 
 urlpatterns = [
+    path('solicitudes/publicas/', SolicitudPublicaAPIView.as_view(), name='solicitud_publica'),
+    path('solicitudes/', SolicitudListaAPIView.as_view(), name='solicitudes_lista'),
+    path('solicitudes/<int:pk>/', SolicitudDetalleAPIView.as_view(), name='solicitud_detalle'),
     path('clientes/', ClienteMandanteListCreateAPIView.as_view(), name='clientes_list_create'),
     path('presupuestos/', PresupuestoListCreateAPIView.as_view(), name='presupuestos_list_create'),
     

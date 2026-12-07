@@ -13,6 +13,7 @@ import PurchasesReal from "./PurchasesReal";
 import DashboardReal from "./DashboardReal";
 import ClientesFinanzasReal from "./ClientesFinanzasReal";
 import ReportesReal from "./ReportesReal";
+import SolicitudesReal from "./SolicitudesReal";
 
 const defaultUsersState={ users:[], roles:[], loading:false, loaded:false, error:'' };
 
@@ -100,7 +101,8 @@ navigate(
   const [loginBusy,setLoginBusy]=useState(false);
   const [loginError,setLoginError]=useState('');
   const [demoRole,setDemoRole]=useState('Administrador General');
-  const can = id => (ACCESS[role]||[]).includes(id);
+  const puedeSolicitudes = !!auth && ['Administrador General','Administración / Finanzas','Supervisor de Obras'].includes(role);
+  const can = id => id === 'solicitudes' ? puedeSolicitudes : (ACCESS[role]||[]).includes(id);
   const canInventory = ['Administrador General','Bodega / Logística'].includes(role);
   const canWorks = ['Administrador General','Supervisor de Obras'].includes(role);
 
@@ -274,7 +276,7 @@ if (
 if (
   logged &&
   currentPage !== "tech" &&
-  !(ACCESS[role] || []).includes(currentPage)
+  !(currentPage === "solicitudes" ? puedeSolicitudes : (ACCESS[role] || []).includes(currentPage))
 ) {
   return (
     <Navigate
@@ -293,7 +295,7 @@ if (
       <div className="login-features"><span>▣ Inventario trazable</span><span>♧ Control de obras</span><span>▤ Servicio móvil PWA (prototipo)</span><span>♙ Roles RBAC</span></div>
     </section><section className="login-form-area"><div className="login-panel"><Brand dark={false}/><div style={{marginTop:45}}><span className="eyebrow">ACCESO EMPRESARIAL</span><h2>Bienvenido a Omega.</h2><p>Ingresa con tus credenciales de Django, o utiliza el modo demostración sin base de datos.</p></div>
       <form onSubmit={realLogin}><div className="form-field"><label>Usuario Django</label><input className="form-control" name="username" autoComplete="username" placeholder="admin" required/></div><div className="form-field"><label>Contraseña</label><input className="form-control" name="password" type="password" autoComplete="current-password" required/></div>{loginError&&<div className="error-banner" role="alert">{loginError}</div>}<button className="btn primary full" disabled={loginBusy}>{loginBusy?'Conectando a Django…':'Iniciar sesión con Django'}</button></form>
-      <div className="login-note"><b>Conexión real:</b> utiliza la API Django en <code>/api/auth/login/</code>. Si Django no está iniciado, el acceso real no estará disponible.</div>
+      <p style={{marginTop:16}}><a href="/">← Ir al sitio público de FYAG</a></p><div className="login-note"><b>Conexión real:</b> utiliza la API Django en <code>/api/auth/login/</code>. Si Django no está iniciado, el acceso real no estará disponible.</div>
       <div className="divide" style={{marginTop:24}}></div><p><b>Modo demostración</b> — no escribe datos en PostgreSQL.</p><div className="form-field"><label>Perfil de prueba</label><select value={demoRole} onChange={e=>setDemoRole(e.target.value)} className="form-control">{ROLES.map(r=><option key={r}>{r}</option>)}</select></div><button className="btn ghost full" onClick={demoLogin}>Entrar a demostración</button>
     </div></section></div>{toastData&&<div className={`fixed-toast ${toastData.isError?'error':''}`}>{toastData.message}</div>}</>;
 
@@ -333,6 +335,7 @@ if (
     finance: "Clientes y Finanzas",
     reports: "Reportes",
     security: "Usuarios y Seguridad",
+    solicitudes: "Solicitudes de servicio",
   };
 
   const erpPages = {
@@ -400,6 +403,7 @@ if (
     ),
 
     reports: auth ? <ReportesReal /> : <Reports demo={demo} />,
+    solicitudes: puedeSolicitudes ? <SolicitudesReal /> : null,
   };
 
   return (
@@ -429,6 +433,7 @@ if (
                 <span className="nav-label">{l.label}</span>
               </button>
             ))}
+            {puedeSolicitudes && <button className={`nav-item ${nav === "solicitudes" ? "active" : ""}`} onClick={() => go("solicitudes")}><span className="glyph">✉</span><span className="nav-label">Solicitudes de servicio</span></button>}
           </nav>
 
           <div className="sidebar-foot">

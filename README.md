@@ -1,9 +1,9 @@
 # Proyecto Omega — FYAG (React + Django + PostgreSQL)
 
 **Guía de instalación para colaboradores (Javier, profesor y equipo).**  
-Actualizada: **2 de diciembre de 2026**. Este repositorio contiene el ERP para **Frío y Agroindustria SpA**.
+Actualizada: **7 de diciembre de 2026**. Este repositorio contiene el ERP para **Frío y Agroindustria SpA**.
 
-> **Importante:** para ver la integración nueva se debe usar la rama `feature/compras-react` **después de que se publique el último commit**. La rama `main` sigue teniendo una versión anterior. El proyecto no incluye la base de datos local de ningún compañero.
+> **Importante:** `main` es la rama estable. Obras y Técnicos tiene su flujo principal integrado y probado localmente. El portal público y la bandeja de solicitudes se incorporan mediante `GUIA_PORTAL_FYAG.md`. El proyecto no incluye la base de datos local de ningún integrante.
 
 ## 1. Qué funciona y qué no
 
@@ -15,7 +15,8 @@ Actualizada: **2 de diciembre de 2026**. Este repositorio contiene el ERP para *
 | Dashboard | Pantalla integrada con endpoints analíticos; requiere comprobar datos/roles en el equipo nuevo |
 | Clientes y Presupuestos | Formularios/listados conectados a Django; revisar funcionamiento en cada equipo |
 | Reportes | Cardex, stock crítico, rentabilidad y exportación Excel según permisos de API |
-| Obras y Técnicos | **Parcial**: el frontend muestra obras; falta integrar creación, asignación, horas y cierre completo |
+| Obras y Técnicos | Flujo operativo integrado y probado localmente: creación, técnicos, materiales múltiples, horas, firma de servicio, PDF y cierre |
+| Portal público y solicitudes | En actualización: portada, formulario sin cuenta y bandeja de gestión. Requiere migración y prueba local antes de publicarse |
 | Finanzas/cobranza | **Parcial**: presupuestos reales, sin API completa de cobranza de ventas |
 | Móvil/offline | **Prototipo**: no afirmar que sincronización offline de producción esté terminada |
 | Diseño | Capa visual V2 + ajustes iniciales de heurísticas de Nielsen; evaluación no exhaustiva |
@@ -34,7 +35,7 @@ La carpeta raíz contiene `Backend/` y `Frontend/`. **No uses las instrucciones 
 En PowerShell:
 
 ```powershell
-git clone --branch feature/compras-react --single-branch https://github.com/avielma043-jpg/Proyecto-Omega-FYAG.git
+git clone --branch main --single-branch https://github.com/avielma043-jpg/Proyecto-Omega-FYAG.git
 cd Proyecto-Omega-FYAG
 ```
 
@@ -42,8 +43,8 @@ Si ya clonaste el proyecto antes:
 
 ```powershell
 git fetch origin
-git switch feature/compras-react
-# Si la rama solo existe en remoto: git switch --track origin/feature/compras-react
+git switch main
+# Si la rama solo existe en remoto: git switch --track origin/main
 git pull --ff-only
 ```
 
@@ -162,7 +163,7 @@ Si necesitas una copia idéntica de las facturas de otra persona, **el poblador 
 
 | Problema | Revisión recomendada |
 |---|---|
-| `Could not resolve './ClientesFinanzasReal'` | Confirma `Frontend/src/ClientesFinanzasReal.jsx`; descarga la rama actual, no `main`. |
+| `Could not resolve './ClientesFinanzasReal'` | Confirma `Frontend/src/ClientesFinanzasReal.jsx` y actualiza tu copia de `main`. |
 | Vite funciona, pero las API fallan | Comprueba Django en **8001** y `Frontend/vite.config.js`. |
 | `password authentication failed for user` | Usuario/contraseña de PostgreSQL en `Backend/.env`, o permisos sobre la DB. |
 | `relation ... does not exist` | Ejecuta `manage.py migrate` contra la base correcta. |
@@ -174,7 +175,7 @@ Si necesitas una copia idéntica de las facturas de otra persona, **el poblador 
 
 ## 10. Trabajo en equipo / Git
 
-- Rama de integración actual: **`feature/compras-react`**. `main` contiene una versión anterior hasta que se haga un Pull Request.
+- Rama estable actual: **`main`**. Las nuevas funciones deben probarse en ramas de características antes de integrarlas.
 - Antes de subir: `git status --short`, `npm run build`, y comprobar que `.env` esté ignorado (`git check-ignore Backend/.env`).
 - No añadir `node_modules/`, `.venv/`, `dist/`, `.env`, respaldos de DB ni contraseñas.
 - Para coordinar cambios con Javier, preferir **Pull Request hacia `main`**, no hacer un `git push --force`.
@@ -197,3 +198,15 @@ Si necesitas una copia idéntica de las facturas de otra persona, **el poblador 
 
 ---
 **Nota de alcance:** este README describe la integración actual y sus límites conocidos. El módulo Obras, el proceso público de propuestas y la PWA offline requieren trabajo adicional.
+
+
+## 11. Portal público FYAG y solicitudes (actualización diciembre 2026)
+
+- Portada: `http://127.0.0.1:5500/`. Formulario: `/solicitar`. Acceso al ERP: `/login`. Bandeja de solicitudes: `/solicitudes` para perfiles autorizados.
+- Nuevo endpoint público `POST /api/obras/solicitudes/publicas/` y endpoints internos autenticados de consulta/actualización.
+- La solicitud no crea cliente, presupuesto ni obra sin evaluación interna.
+- Debe aplicarse la migración `0004_solicitudservicio` con `python manage.py migrate`.
+- La web pública existente se presenta como **FRIO Y AGROINDUSTRIA LTDA.** mientras que el proyecto académico indica **SpA**. Confirmar la razón social real con la empresa antes de cualquier publicación; el portal usa solo el nombre comercial.
+- **Privacidad:** prototipo académico. Antes de recibir datos reales por Internet, requieren autorización de FYAG, política de privacidad, HTTPS y controles antispam/de seguridad en producción.
+
+Más información en `GUIA_PORTAL_FYAG.md`.
