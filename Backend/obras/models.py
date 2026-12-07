@@ -125,6 +125,13 @@ class SolicitudServicio(models.Model):
     acepta_contacto = models.BooleanField(default=False)
     estado = models.CharField(max_length=24, choices=ESTADOS, default='Nueva')
     nota_interna = models.TextField(blank=True, default='')
+    # Asociaciones creadas solo por acciones internas autorizadas.
+    id_cliente = models.ForeignKey(ClienteMandante, on_delete=models.PROTECT,
+                                   related_name='solicitudes_origen', null=True, blank=True)
+    id_presupuesto = models.ForeignKey(Presupuesto, on_delete=models.PROTECT,
+                                       related_name='solicitudes_origen', null=True, blank=True)
+    id_obra = models.OneToOneField(Obra, on_delete=models.PROTECT,
+                                   related_name='solicitud_origen', null=True, blank=True)
     fecha_creacion = models.DateTimeField(auto_now_add=True)
 
     class Meta:

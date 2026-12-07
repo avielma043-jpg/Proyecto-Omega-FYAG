@@ -82,12 +82,18 @@ class SolicitudPublicaSerializer(serializers.ModelSerializer):
 
 
 class SolicitudGestionSerializer(serializers.ModelSerializer):
+    cliente_nombre = serializers.CharField(source='id_cliente.razon_social', read_only=True, default=None)
+    presupuesto_estado = serializers.CharField(source='id_presupuesto.estado', read_only=True, default=None)
+    presupuesto_monto = serializers.IntegerField(source='id_presupuesto.monto_total', read_only=True, default=None)
+    obra_estado = serializers.CharField(source='id_obra.estado', read_only=True, default=None)
+
     class Meta:
         model = SolicitudServicio
-        fields = ['id', 'nombre', 'empresa', 'email', 'telefono', 'comuna',
+        fields = ['id', 'id_cliente', 'cliente_nombre', 'id_presupuesto', 'presupuesto_estado',
+                  'presupuesto_monto', 'id_obra', 'obra_estado', 'nombre', 'empresa', 'email', 'telefono', 'comuna',
                   'tipo_servicio', 'descripcion', 'estado', 'nota_interna', 'fecha_creacion']
         read_only_fields = ['id', 'nombre', 'empresa', 'email', 'telefono', 'comuna',
-                            'tipo_servicio', 'descripcion', 'fecha_creacion']
+                            'tipo_servicio', 'descripcion', 'fecha_creacion', 'id_cliente', 'id_presupuesto', 'id_obra', 'cliente_nombre', 'presupuesto_estado', 'presupuesto_monto', 'obra_estado']
 
 
 class SolicitudPublicaAPIView(generics.CreateAPIView):
@@ -111,7 +117,7 @@ class SolicitudListaAPIView(generics.ListAPIView):
     permission_classes = [CanAccessFinanzasObra]
 
     def get_queryset(self):
-        qs = SolicitudServicio.objects.all()
+        qs = SolicitudServicio.objects.select_related('id_cliente', 'id_presupuesto', 'id_obra').all()
         estado = self.request.query_params.get('estado', '').strip()
         if estado and estado in dict(SolicitudServicio.ESTADOS):
             qs = qs.filter(estado=estado)
@@ -120,7 +126,7 @@ class SolicitudListaAPIView(generics.ListAPIView):
 
 class SolicitudDetalleAPIView(generics.RetrieveUpdateAPIView):
     """Solo permite actualizar estado y nota interna; audita cada cambio."""
-    queryset = SolicitudServicio.objects.all()
+    queryset = SolicitudServicio.objects.select_related('id_cliente', 'id_presupuesto', 'id_obra').all()
     serializer_class = SolicitudGestionSerializer
     permission_classes = [CanAccessFinanzasObra]
     http_method_names = ['get', 'patch', 'head', 'options']

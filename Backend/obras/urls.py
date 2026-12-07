@@ -16,6 +16,7 @@ from .views import (
 
 from core.views_lookups import ClientesLookupAPIView
 from .views_solicitudes import SolicitudPublicaAPIView, SolicitudListaAPIView, SolicitudDetalleAPIView
+from .views_flujo_solicitud import VincularClienteAPIView, CrearPresupuestoSolicitudAPIView, AprobarPresupuestoSolicitudAPIView, CrearObraSolicitudAPIView
 
 app_name = 'obras'
 
@@ -23,6 +24,10 @@ urlpatterns = [
     path('solicitudes/publicas/', SolicitudPublicaAPIView.as_view(), name='solicitud_publica'),
     path('solicitudes/', SolicitudListaAPIView.as_view(), name='solicitudes_lista'),
     path('solicitudes/<int:pk>/', SolicitudDetalleAPIView.as_view(), name='solicitud_detalle'),
+    path('solicitudes/<int:pk>/cliente/', VincularClienteAPIView.as_view(), name='solicitud_cliente'),
+    path('solicitudes/<int:pk>/presupuesto/', CrearPresupuestoSolicitudAPIView.as_view(), name='solicitud_presupuesto'),
+    path('solicitudes/<int:pk>/confirmar-presupuesto/', AprobarPresupuestoSolicitudAPIView.as_view(), name='solicitud_aprobar_presupuesto'),
+    path('solicitudes/<int:pk>/obra/', CrearObraSolicitudAPIView.as_view(), name='solicitud_obra'),
     path('clientes/', ClienteMandanteListCreateAPIView.as_view(), name='clientes_list_create'),
     path('presupuestos/', PresupuestoListCreateAPIView.as_view(), name='presupuestos_list_create'),
     
