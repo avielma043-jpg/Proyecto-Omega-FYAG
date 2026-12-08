@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import FinanzasCobrosReal from './FinanzasCobrosReal';
 import { Stat, Tag } from "./ui";
 import { money } from "./data";
 import {
@@ -182,6 +183,7 @@ export default function ClientesFinanzasReal() {
         {presupuestos && presupuestos.items.length === 0 && <p className="helper">Todavía no hay presupuestos registrados.</p>}
         {presupuestos && presupuestos.count > presupuestos.items.length && <p className="helper">Mostrando {presupuestos.items.length} de {presupuestos.count} presupuestos. Los indicadores de estado consideran únicamente los registros cargados.</p>}
       </div>
+      <FinanzasCobrosReal />
     </div>
   );
 }

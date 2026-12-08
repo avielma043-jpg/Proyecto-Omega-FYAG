@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Stat, Tag } from "./ui";
 import { money } from "./data";
 import ObrasOperaciones from "./ObrasOperaciones";
@@ -54,6 +55,7 @@ function estadoClase(estado) {
 }
 
 export default function ObrasReal() {
+  const navigate = useNavigate();
   const sesion = useAuthStore((s) => s.session);
   const puedeEditar = ROLES_EDITOR.includes(sesion?.nombre_rol);
 
@@ -382,6 +384,16 @@ export default function ObrasReal() {
             </form>
           </div>
         </div> : <p className="helper">Tu rol puede consultar las obras, pero no modificarlas.</p>}
+
+        {obraElegida.estado === "Finalizada" && ["Administrador General", "Administración"].includes(sesion?.nombre_rol) && (
+          <div className="card" style={{ margin: "14px 0", borderLeft: "4px solid #158b68" }}>
+            <h3>Obra finalizada: preparar cobro</h3>
+            <p className="helper">El trabajo está terminado. Si aún no tiene una venta registrada, Finanzas la mostrará como pendiente de facturación. El cliente no se considera pagado automáticamente.</p>
+            <button className="btn primary" type="button" onClick={() => navigate(`/finance?obra=${obraElegida.id}`)}>
+              Ir a Finanzas y preparar cobro
+            </button>
+          </div>
+        )}
 
         <ObrasOperaciones key={obraElegida.id} obra={obraElegida} sesion={sesion} />
       </div>}

@@ -1,0 +1,16 @@
+OMEGA: Confirmaciones integradas - Solicitud a Obra
+
+Incluye solo Frontend/src/SolicitudFlujo.jsx y Frontend/src/solicitud-flujo.css.
+No cambia Django ni los datos guardados.
+
+1) En la raíz del proyecto, crear respaldo fuera del repositorio:
+   Copy-Item .\Frontend\src\SolicitudFlujo.jsx "$env:USERPROFILE\Downloads\SolicitudFlujo_antes_modal.jsx"
+   Copy-Item .\Frontend\src\solicitud-flujo.css "$env:USERPROFILE\Downloads\solicitud-flujo_antes_modal.css"
+
+2) Extraer el ZIP a la raíz del repositorio (sobrescribir dos archivos).
+3) cd Frontend; npm run build; npm run dev
+4) Abrir una solicitud de prueba todavía pendiente y validar las tres confirmaciones.
+
+NOTA: Una solicitud que ya tiene cliente/presupuesto/obra asociados no muestra esos formularios.
+No crea una solicitud ni una obra adicional solo para probar el estilo.
+No hacer commit hasta comprobar la compilación y uso.

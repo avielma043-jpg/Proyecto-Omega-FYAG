@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from './services/apiClient';
 import './solicitud-flujo.css';
@@ -25,6 +25,59 @@ const etapas = [
   ['Obra', 'id_obra'],
 ];
 
+function DialogoConfirmacion({ confirmacion, alCancelar, alConfirmar }) {
+  const cancelarRef = useRef(null);
+  const confirmarRef = useRef(null);
+
+  useEffect(() => {
+    const anterior = document.activeElement;
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    cancelarRef.current?.focus();
+
+    function teclado(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        alCancelar();
+      }
+      if (event.key === 'Tab') {
+        const primero = cancelarRef.current;
+        const ultimo = confirmarRef.current;
+        if (!primero || !ultimo) return;
+        if (event.shiftKey && document.activeElement === primero) {
+          event.preventDefault();
+          ultimo.focus();
+        } else if (!event.shiftKey && document.activeElement === ultimo) {
+          event.preventDefault();
+          primero.focus();
+        }
+      }
+    }
+    document.addEventListener('keydown', teclado);
+    return () => {
+      document.removeEventListener('keydown', teclado);
+      document.body.style.overflow = overflowAnterior;
+      anterior?.focus?.();
+    };
+  }, []);
+
+  return <div className="sf-dialog-backdrop" onMouseDown={event => {
+    if (event.target === event.currentTarget) alCancelar();
+  }}>
+    <div className="sf-dialog" role="dialog" aria-modal="true" aria-labelledby="sf-dialog-titulo" aria-describedby="sf-dialog-descripcion">
+      <div className="sf-dialog-icono" aria-hidden="true">✓</div>
+      <span className="sf-dialog-etiqueta">CONFIRMAR OPERACIÓN</span>
+      <h3 id="sf-dialog-titulo">{confirmacion.titulo}</h3>
+      <p id="sf-dialog-descripcion">{confirmacion.descripcionVisible}</p>
+      <p className="sf-dialog-detalle">{confirmacion.detalle}</p>
+      <div className="sf-dialog-acciones">
+        <button ref={cancelarRef} type="button" className="btn ghost" onClick={alCancelar}>Volver y revisar</button>
+        <button ref={confirmarRef} type="button" className="btn primary" onClick={alConfirmar}>{confirmacion.boton}</button>
+      </div>
+    </div>
+  </div>;
+}
+
 export default function SolicitudFlujo({ solicitud, onActualizada }) {
   const [clientes, setClientes] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
@@ -43,11 +96,12 @@ export default function SolicitudFlujo({ solicitud, onActualizada }) {
   const [ocupado, setOcupado] = useState('');
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
+  const [confirmacion, setConfirmacion] = useState(null);
   const descartada = solicitud.estado === 'Descartada';
 
   useEffect(() => {
     let activo = true;
-    setError(''); setAviso('');
+    setError(''); setAviso(''); setConfirmacion(null);
     setMonto(''); setConfirmado(false); setObservacion('');
     setRut(''); setGiro(''); setRazonSocial(solicitud.empresa || solicitud.nombre || '');
     setTipoServicio(solicitud.tipo_servicio || ''); setClienteExistente(''); setTecnico('');
@@ -104,8 +158,16 @@ export default function SolicitudFlujo({ solicitud, onActualizada }) {
     if (!Number.isSafeInteger(total) || total <= 0 || total > 2147483647) {
       setError('El presupuesto debe ser un monto válido en pesos, mayor que cero.'); return;
     }
-    if (!window.confirm(`¿Crear un presupuesto PENDIENTE por ${pesos(total)} para la solicitud #${solicitud.id}?`)) return;
-    ejecutar('presupuesto', { monto_total: total }, `Presupuesto por ${pesos(total)} creado. Falta la aprobación del cliente.`);
+    setError('');
+    setConfirmacion({
+      accion: 'presupuesto',
+      datos: { monto_total: total },
+      mensajeExito: `Presupuesto por ${pesos(total)} creado. Falta la aprobación del cliente.`,
+      titulo: 'Crear presupuesto pendiente',
+      descripcionVisible: `Registrarás un presupuesto de ${pesos(total)} para la solicitud #${solicitud.id}.`,
+      detalle: 'El presupuesto quedará pendiente: todavía no significa que el cliente lo haya aprobado.',
+      boton: 'Crear presupuesto',
+    });
   }
 
   function aprobarPresupuesto(event) {
@@ -113,18 +175,41 @@ export default function SolicitudFlujo({ solicitud, onActualizada }) {
     if (!confirmado || observacion.trim().length < 8) {
       setError('Confirma la aprobación del cliente y explica por qué medio la comunicó.'); return;
     }
-    if (!window.confirm('¿Confirmas que el cliente aprobó este presupuesto? Esta acción quedará registrada.')) return;
-    ejecutar('confirmar-presupuesto', { confirmado_por_cliente: true, observacion: observacion.trim() }, 'Aprobación registrada. Ya puedes crear una obra.');
+    setError('');
+    setConfirmacion({
+      accion: 'confirmar-presupuesto',
+      datos: { confirmado_por_cliente: true, observacion: observacion.trim() },
+      mensajeExito: 'Aprobación registrada. Ya puedes crear una obra.',
+      titulo: 'Registrar aprobación del cliente',
+      descripcionVisible: `Marcarás como aprobado el presupuesto #${solicitud.id_presupuesto}.`,
+      detalle: 'Esta confirmación debe corresponder a una aceptación real del cliente y quedará registrada.',
+      boton: 'Confirmar aprobación',
+    });
   }
 
   function crearObra(event) {
     event.preventDefault();
     if (!tipoServicio.trim()) { setError('Indica el tipo de trabajo.'); return; }
-    if (!window.confirm('¿Crear una obra nueva a partir del presupuesto APROBADO?')) return;
-    ejecutar('obra', {
-      tipo_servicio: tipoServicio.trim(),
-      id_tecnico: tecnico ? Number(tecnico) : null
-    }, 'Obra creada correctamente. Puedes gestionarla desde Obras y Técnicos.');
+    setError('');
+    setConfirmacion({
+      accion: 'obra',
+      datos: {
+        tipo_servicio: tipoServicio.trim(),
+        id_tecnico: tecnico ? Number(tecnico) : null,
+      },
+      mensajeExito: 'Obra creada correctamente. Puedes gestionarla desde Obras y Técnicos.',
+      titulo: 'Crear obra en proceso',
+      descripcionVisible: `Crearás una obra para la solicitud #${solicitud.id} usando su presupuesto aprobado.`,
+      detalle: tecnico ? 'La obra quedará asignada al técnico seleccionado.' : 'Podrás asignar un técnico más adelante desde Obras y Técnicos.',
+      boton: 'Crear obra',
+    });
+  }
+
+  function confirmarOperacion() {
+    if (!confirmacion || ocupado) return;
+    const pendiente = confirmacion;
+    setConfirmacion(null);
+    ejecutar(pendiente.accion, pendiente.datos, pendiente.mensajeExito);
   }
 
   return <section className="sf-flow" aria-label="Conversión de solicitud en obra">
@@ -178,5 +263,10 @@ export default function SolicitudFlujo({ solicitud, onActualizada }) {
           : <form onSubmit={crearObra}><div className="sf-fields"><div className="form-field"><label htmlFor="sf-tipo">Tipo de trabajo *</label><input id="sf-tipo" className="form-control" value={tipoServicio} onChange={e => setTipoServicio(e.target.value)} required maxLength={100}/></div><div className="form-field"><label htmlFor="sf-tecnico">Técnico (opcional)</label><select id="sf-tecnico" className="form-control" value={tecnico} onChange={e => setTecnico(e.target.value)}><option value="">Asignar más adelante</option>{tecnicos.map(t => <option key={t.id_usuario} value={t.id_usuario}>{[t.first_name,t.last_name].filter(Boolean).join(' ') || t.username}</option>)}</select></div></div><button type="submit" className="btn primary" disabled={!!ocupado || descartada}>{ocupado === 'obra' ? 'Creando…' : 'Crear obra en proceso'}</button></form>}
     </div>
     <p className="sf-disclaimer">Esta sección registra operaciones reales. Una solicitud no se convierte en obra sin aprobación expresa del presupuesto. El estado «Cerrada» corresponde a la gestión de la solicitud, no a la finalización de la obra.</p>
+    {confirmacion && <DialogoConfirmacion
+      confirmacion={confirmacion}
+      alCancelar={() => setConfirmacion(null)}
+      alConfirmar={confirmarOperacion}
+    />}
   </section>;
 }

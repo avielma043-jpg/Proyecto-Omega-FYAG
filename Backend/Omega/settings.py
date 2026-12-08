@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     "logistica",
     "compras",
     "obras",
+    "finanzas",
     "reportes",
     'corsheaders',
 ]
