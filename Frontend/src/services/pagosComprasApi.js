@@ -1,29 +1,24 @@
-import { apiClient } from './apiClient';
+import { apiClient } from "./apiClient";
 
-export async function getPagosDocumentoCompra(id) {
-  const { data } = await apiClient.get(`compras/documentos/${encodeURIComponent(id)}/pagos/`);
+export async function getPagosDocumentoCompra(documentoId) {
+  const { data } = await apiClient.get(
+    `compras/documentos/${encodeURIComponent(documentoId)}/pagos/`
+  );
   return data;
 }
-export async function registrarPagoCompra(id, payload) {
-  const { data } = await apiClient.post(`compras/documentos/${encodeURIComponent(id)}/pagos/`, payload);
+
+export async function registrarPagoCompra(documentoId, payload) {
+  const { data } = await apiClient.post(
+    `compras/documentos/${encodeURIComponent(documentoId)}/pagos/`,
+    payload
+  );
   return data;
 }
-export async function anularPagoCompra(id, motivo_anulacion) {
-  const { data } = await apiClient.post(`compras/pagos/${encodeURIComponent(id)}/anular/`, { motivo_anulacion });
+
+export async function anularPagoCompra(pagoId, motivo_anulacion) {
+  const { data } = await apiClient.post(
+    `compras/pagos/${encodeURIComponent(pagoId)}/anular/`,
+    { motivo_anulacion }
+  );
   return data;
-}
-export async function guardarVencimientoCompra(id, fecha_vencimiento) {
-  const { data } = await apiClient.patch(`compras/documentos/${encodeURIComponent(id)}/vencimiento/`, { fecha_vencimiento });
-  return data;
-}
-export async function descargarReciboPagoCompra(id) {
-  const { data } = await apiClient.get(`compras/pagos/${encodeURIComponent(id)}/comprobante/`, { responseType: 'blob' });
-  const url = URL.createObjectURL(data);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `omega_pago_compra_${id}.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
 }

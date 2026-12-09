@@ -21,6 +21,6 @@ export async function createPresupuesto(payload) {
 }
 
 export async function updatePresupuesto(id, payload) {
-  const { data } = await apiClient.patch(`obras/presupuestos/${id}/`, payload);
+  const { data } = await apiClient.patch(`obras/presupuestos/${encodeURIComponent(id)}/`, payload);
   return data;
 }

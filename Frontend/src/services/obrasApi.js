@@ -1,8 +1,12 @@
 import { apiClient } from "./apiClient";
 
-// Todas las rutas son relativas a /api/ (vite.config.js -> Django :8001).
 export async function getObras() {
   const { data } = await apiClient.get("obras/obras/");
+  return data;
+}
+
+export async function getMisObrasActivasLookup() {
+  const { data } = await apiClient.get("obras/lookups/mis-obras/");
   return data;
 }
 
@@ -12,7 +16,7 @@ export async function createObra(payload) {
 }
 
 export async function updateObra(id, payload) {
-  const { data } = await apiClient.patch(`obras/obras/${id}/`, payload);
+  const { data } = await apiClient.patch(`obras/obras/${encodeURIComponent(id)}/`, payload);
   return data;
 }
 
@@ -22,8 +26,7 @@ export async function getClientesParaObras() {
 }
 
 export async function getTecnicosParaObras() {
-  // core.urls está incluido en /api/, no en /api/core/.
-  const { data } = await apiClient.get("lookups/tecnicos/");
+  const { data } = await apiClient.get("core/lookups/tecnicos/");
   return data;
 }
 
@@ -32,27 +35,33 @@ export async function getPresupuestosParaObras() {
   return data;
 }
 
-// Registro de horas, hojas y comprobantes de las obras.
 export async function getHorasTrabajadas() {
   const { data } = await apiClient.get("obras/horas-trabajadas/");
   return data;
 }
+
 export async function registrarHorasTrabajadas(payload) {
   const { data } = await apiClient.post("obras/horas-trabajadas/", payload);
   return data;
 }
+
 export async function getHojasServicio() {
   const { data } = await apiClient.get("obras/hojas-servicio/");
   return data;
 }
+
 export async function registrarHojaServicio(payload) {
   const { data } = await apiClient.post("obras/hojas-servicio/", payload);
   return data;
 }
+
 export async function descargarPDFHojaServicio(id) {
-  const { data } = await apiClient.get(`reportes/exportar/hoja-servicio-pdf/${encodeURIComponent(id)}/`, {
-    responseType: "blob",
-    timeout: 30000,
-  });
+  const { data } = await apiClient.get(
+    `reportes/exportar/hoja-servicio-pdf/${encodeURIComponent(id)}/`,
+    {
+      responseType: "blob",
+      timeout: 30000,
+    }
+  );
   return data;
 }

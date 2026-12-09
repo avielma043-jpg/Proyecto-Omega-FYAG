@@ -1,27 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { validarComprobanteLocal } from '../../services/comprobantesObraApi';
+import React from 'react';
 
-// En móviles, el selector del sistema ofrece cámara o galería según el dispositivo.
-export default function ComprobanteInput({ archivo, onArchivo, disabled = false }) {
-  const [error, setError] = useState('');
-  const input = useRef(null);
-  useEffect(() => { if (!archivo && input.current) input.current.value = ''; }, [archivo]);
-  function elegir(evento) {
-    const candidato = evento.target.files?.[0] || null;
-    const problema = candidato ? validarComprobanteLocal(candidato) : '';
-    setError(problema);
-    onArchivo(problema ? null : candidato);
-    if (problema) evento.target.value = '';
-  }
-  return <div className="comp-input">
-    <label>Foto de boleta o comprobante (opcional)
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
-        onChange={elegir} disabled={disabled} />
-    </label>
-    <small>Tomar foto o seleccionar archivo · JPG, PNG, WebP o PDF · Máximo 5 MB.</small>
-    {archivo && <div className="comp-file"><strong>{archivo.name}</strong>
-      <button type="button" disabled={disabled} onClick={() => { onArchivo(null); setError(''); if (input.current) input.current.value = ''; }}>Quitar</button>
-    </div>}
-    {error && <p role="alert" className="comp-error">{error}</p>}
-  </div>;
+export default function ComprobanteInput({ value = '', onChange, disabled = false }) {
+  return (
+    <div className="comp-input">
+      <label>
+        Enlace o ruta de comprobante (opcional)
+        <input
+          type="text"
+          maxLength={500}
+          placeholder="Ej.: https://drive.google.com/... o carpeta/boleta-123.jpg"
+          value={value}
+          onChange={(e) => onChange?.(e.target.value)}
+          disabled={disabled}
+        />
+      </label>
+      <small>Puedes pegar un enlace al respaldo digital o el identificador interno del documento.</small>
+    </div>
+  );
 }

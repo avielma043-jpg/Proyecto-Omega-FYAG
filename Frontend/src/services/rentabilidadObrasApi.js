@@ -2,15 +2,15 @@ import { apiClient } from './apiClient';
 
 // Ruta adaptada al proyecto FYAG: /api/obras/obras/:id/*
 export async function consultarRentabilidadObra(obraId) {
-  const { data } = await apiClient.get(`obras/obras/${encodeURIComponent(obraId)}/rentabilidad/`);
+  const { data } = await apiClient.get(`obras/${encodeURIComponent(obraId)}/rentabilidad/`);
   return data;
 }
 export async function consultarGastosObra(obraId) {
-  const { data } = await apiClient.get(`obras/obras/${encodeURIComponent(obraId)}/gastos/`);
+  const { data } = await apiClient.get(`obras/${encodeURIComponent(obraId)}/gastos/`);
   return data;
 }
 export async function rendirGastoObra(obraId, payload) {
-  const { data } = await apiClient.post(`obras/obras/${encodeURIComponent(obraId)}/gastos/`, payload);
+  const { data } = await apiClient.post(`obras/${encodeURIComponent(obraId)}/gastos/`, payload);
   return data;
 }
 export async function validarGastoObra(gastoId, estado_aprobacion) {

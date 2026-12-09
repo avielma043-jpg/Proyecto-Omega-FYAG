@@ -1,9 +1,7 @@
 import { apiClient } from "./apiClient";
 
-/** Lee vencimientos sin modificar cuentas ni registrar pagos. */
-export async function getAlertasVencimiento(dias = 14) {
-  const { data } = await apiClient.get("finanzas/alertas-vencimientos/", {
-    params: { dias },
+export async function getAlertasVencimiento() {
+  const { data } = await apiClient.get("obras/alertas-financieras/", {
     timeout: 15000,
   });
   return data;

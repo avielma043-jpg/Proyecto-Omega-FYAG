@@ -41,8 +41,8 @@ apiClient.interceptors.response.use(
       error.response?.status !== 401 ||
       !original ||
       original._retry ||
-      url.includes("auth/login/") ||
-      url.includes("auth/refresh/")
+      url.includes("core/auth/login/") ||
+      url.includes("core/auth/refresh/")
     ) {
       return Promise.reject(error);
     }
@@ -61,7 +61,7 @@ apiClient.interceptors.response.use(
 
       refreshPromise = axios
         .post(
-          "/api/auth/refresh/",
+          "/api/core/auth/refresh/",
           { refresh: usedRefresh },
           { timeout: 15000 }
         )

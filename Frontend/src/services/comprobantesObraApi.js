@@ -1,10 +1,26 @@
 import { apiClient } from './apiClient';
 
 export function validarComprobanteLocal(archivo) {
-  if (!archivo) return 'Selecciona una foto o un PDF.';
-  if (archivo.size <= 0 || archivo.size > 5 * 1024 * 1024) return 'El archivo debe pesar como máximo 5 MB.';
-  if (!/\.(jpe?g|png|webp|pdf)$/i.test(archivo.name)) return 'Solo JPG, PNG, WebP o PDF.';
-  return '';
+  if (!archivo) return "Selecciona una foto o un PDF.";
+  if (archivo.size <= 0 || archivo.size > 5 * 1024 * 1024) {
+    return "El archivo debe pesar como máximo 5 MB.";
+  }
+  if (!/\.(jpe?g|png|webp|pdf)$/i.test(archivo.name)) {
+    return "Solo JPG, PNG, WebP o PDF.";
+  }
+  return "";
+}
+
+export function abrirComprobanteRuta(rutaComprobante) {
+  const ruta = String(rutaComprobante || "").trim();
+  if (!ruta) {
+    throw new Error("Este gasto no tiene una ruta o enlace de comprobante registrado.");
+  }
+  if (/^https?:\/\//i.test(ruta)) {
+    window.open(ruta, "_blank", "noopener,noreferrer");
+    return;
+  }
+  throw new Error(`Referencia registrada: ${ruta}`);
 }
 
 export async function subirComprobanteGasto(gastoId, archivo) {
