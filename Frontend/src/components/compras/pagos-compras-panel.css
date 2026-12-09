@@ -18,3 +18,28 @@
 .opc-void{min-width:200px;margin-top:8px;padding:8px;border:1px solid #e1c6c6;border-radius:8px}
 .opc-error{background:#fff0ef;color:#9c2020;padding:12px;border-radius:8px}.opc-ok{background:#e3f8eb;color:#136436;padding:12px;border-radius:8px}
 @media(max-width:760px){.omega-pagos-compras{padding:12px}.opc-top{flex-direction:column}.opc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.opc-grid{grid-template-columns:1fr}.opc-due{flex-wrap:wrap}.opc-table{min-width:560px}}
+/* Separacion del formulario de anulacion */
+.omega-pagos-compras .opc-void {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.omega-pagos-compras .opc-void label {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+
+.omega-pagos-compras .opc-void input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.omega-pagos-compras .opc-void .opc-btn {
+  margin: 0;
+}

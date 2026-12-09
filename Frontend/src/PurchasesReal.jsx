@@ -14,6 +14,7 @@ import {
 } from "./services/comprasApi";
 import { getArticulos } from "./services/logisticaApi";
 import PagosComprasPanel from "./components/compras/PagosComprasPanel";
+import "./compras-pestanas-fase6d.css";
 
 
 function fechaLocalISO() {
@@ -58,6 +59,9 @@ function crearLineaFactura(uid) {
 }
 
 export default function PurchasesReal() {
+  const [seccionCompras, setSeccionCompras] = useState("documentos");
+  const [buscarProveedor, setBuscarProveedor] = useState("");
+  const [buscarDocumento, setBuscarDocumento] = useState("");
   const [proveedores, setProveedores] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -316,38 +320,37 @@ async function handleCreateDocumento(event) {
   }
 }
 
+  const proveedoresFiltrados = proveedores.filter(p =>
+    [p.razon_social, p.rut, p.direccion].some(valor =>
+      String(valor || "").toLocaleLowerCase("es-CL").includes(buscarProveedor.toLocaleLowerCase("es-CL").trim())
+    )
+  );
+  const documentosFiltrados = documentos.filter(d => {
+    const proveedor = proveedores.find(p => Number(p.id) === Number(d.id_proveedor));
+    return [d.folio, d.tipo_documento, proveedor?.razon_social].some(valor =>
+      String(valor || "").toLocaleLowerCase("es-CL").includes(buscarDocumento.toLocaleLowerCase("es-CL").trim())
+    );
+  });
+
   return (
     <div>
-      <div className="page-heading">
+      <div className="page-head">
         <div>
-          <h2>Compras y Proveedores</h2>
-          <p>
-            Gestión real conectada con Django y PostgreSQL.
-          </p>
+          <h2 className="page-title">Compras y proveedores</h2>
+          <p className="page-description">Consulta facturas, registra pagos y administra proveedores desde una sola pantalla.</p>
         </div>
-
-        <div className="top-actions">
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={cargarProveedores}
-            disabled={loading}
-          >
-            Actualizar
+      </div>
+      <div className="omega-compras-tabs" role="tablist" aria-label="Secciones de compras">
+        {[
+          ["documentos", "Documentos"],
+          ["pagos", "Pagos a proveedores"],
+          ["proveedores", "Proveedores"],
+        ].map(([clave, etiqueta]) => (
+          <button key={clave} type="button" role="tab" className="omega-compras-tab"
+            aria-selected={seccionCompras === clave} onClick={() => { setSeccionCompras(clave); setError(""); setSuccess(""); }}>
+            {etiqueta}
           </button>
-
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => {
-              setShowForm(!showForm);
-              setError("");
-              setSuccess("");
-            }}
-          >
-            {showForm ? "Cancelar" : "+ Nuevo proveedor"}
-          </button>
-        </div>
+        ))}
       </div>
 
       {error && (
@@ -366,7 +369,7 @@ async function handleCreateDocumento(event) {
         </div>
       )}
 
-      {showForm && (
+      {seccionCompras === "proveedores" && showForm && (
         <div className="card">
           <h3>Registrar nuevo proveedor</h3>
 
@@ -479,10 +482,24 @@ async function handleCreateDocumento(event) {
         </div>
       )}
 
+      {seccionCompras === "proveedores" && (
       <div className="card">
-        <h3>
-          Proveedores registrados: {proveedores.length}
-        </h3>
+        <div className="omega-compras-seccion-acciones">
+          <h3>Proveedores</h3>
+          <div className="omega-compras-acciones">
+            <button className="btn ghost" type="button" disabled={loading} onClick={cargarProveedores}>
+              {loading ? "Actualizando..." : "Actualizar proveedores"}
+            </button>
+            <button className="btn primary" type="button" disabled={saving}
+              onClick={() => { setShowForm(actual => !actual); setError(""); setSuccess(""); }}>
+              {showForm ? "Cancelar" : "+ Nuevo proveedor"}
+            </button>
+          </div>
+        </div>
+        <p className="omega-compras-descripcion">Consulta proveedores o registra uno nuevo cuando lo necesites.</p>
+        <input className="form-control omega-compras-busqueda" type="search"
+          aria-label="Buscar proveedor" placeholder="Buscar proveedor por nombre, RUT o dirección"
+          value={buscarProveedor} onChange={e => setBuscarProveedor(e.target.value)} />
 
         {loading && <p>Cargando proveedores...</p>}
 
@@ -500,7 +517,7 @@ async function handleCreateDocumento(event) {
               </thead>
 
               <tbody>
-                {proveedores.map((proveedor) => (
+                {proveedoresFiltrados.map((proveedor) => (
                   <tr key={proveedor.id}>
                     <td>{proveedor.id}</td>
                     <td>{proveedor.rut}</td>
@@ -515,21 +532,24 @@ async function handleCreateDocumento(event) {
             </table>
 
             {proveedores.length === 0 && (
-              <p>
-                No hay proveedores registrados todavía.
-              </p>
+              <p>No hay proveedores registrados todavía.</p>
+            )}
+            {proveedores.length > 0 && proveedoresFiltrados.length === 0 && (
+              <p>No se encontraron proveedores con esa búsqueda.</p>
             )}
           </div>
         )}
       </div>
+      )}
 
       {/* DOCUMENTOS DE COMPRA */}
+      {seccionCompras === "documentos" && (
       <div className="card">
         <div className="page-heading">
           <div>
             <h3>Documentos de compra</h3>
             <p>
-              Facturas y otros documentos registrados en Django.
+              Consulta tus documentos de compra y registra nuevas facturas.
             </p>
           </div>
 
@@ -684,13 +704,19 @@ async function handleCreateDocumento(event) {
               <button className="btn primary" type="submit"
                 disabled={savingDocumento || loadingArticulos || loading ||
                   proveedores.length === 0 || articulos.length === 0}>
-                {savingDocumento ? "Registrando factura..." : "Guardar factura en PostgreSQL"}
+                {savingDocumento ? "Registrando factura..." : "Guardar factura"}
               </button>
             </form>
           </div>
         )}
 
-        <p>Documentos registrados: {documentos.length}</p>
+        <div className="omega-compras-seccion-acciones" style={{ marginTop: 18 }}>
+          <label htmlFor="compras-buscar-documento">Buscar documentos registrados</label>
+          <span className="helper">{documentosFiltrados.length} de {documentos.length} documentos cargados</span>
+        </div>
+        <input id="compras-buscar-documento" className="form-control omega-compras-busqueda" type="search"
+          placeholder="Buscar por folio, tipo o proveedor"
+          value={buscarDocumento} onChange={e => setBuscarDocumento(e.target.value)} />
 
         {loadingDocumentos && (
           <p>Cargando documentos...</p>
@@ -718,7 +744,7 @@ async function handleCreateDocumento(event) {
               </thead>
 
               <tbody>
-                {documentos.map((doc) => {
+                {documentosFiltrados.map((doc) => {
                   const proveedor = proveedores.find(
                     (p) =>
                       Number(p.id) === Number(doc.id_proveedor)
@@ -747,15 +773,17 @@ async function handleCreateDocumento(event) {
             </table>
 
             {documentos.length === 0 && (
-              <p>
-                No hay documentos de compra registrados todavía.
-              </p>
+              <p>No hay documentos de compra registrados todavía.</p>
+            )}
+            {documentos.length > 0 && documentosFiltrados.length === 0 && (
+              <p>No se encontraron documentos con esa búsqueda.</p>
             )}
           </div>
         )}
       </div>
+      )}
 
-      <PagosComprasPanel documentos={documentos} />
+      {seccionCompras === "pagos" && <PagosComprasPanel documentos={documentos} />}
     </div>
   );
 }

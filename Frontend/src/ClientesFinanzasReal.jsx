@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import FinanzasCobrosReal from './FinanzasCobrosReal';
 import CotizadorInteligente from './components/obras/CotizadorInteligente';
-import { Stat, Tag } from "./ui";
+import { Tag } from "./ui";
 import { money } from "./data";
+import "./clientes-finanzas-tabs.css";
+import "./ajustes-finanzas-fase6c.css";
 import {
   getClientes, createCliente, getPresupuestos, createPresupuesto, updatePresupuesto
 } from "./services/finanzasApi";
@@ -22,12 +24,16 @@ function errorText(err) {
   if (data && typeof data === "object") {
     return Object.entries(data).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`).join(" | ");
   }
-  return err?.message || "No fue posible comunicarse con Django.";
+  return err?.message || "No fue posible comunicarse con el servidor.";
 }
 
 const ESTADOS = ["Pendiente", "Aprobado", "Rechazado"];
 
 export default function ClientesFinanzasReal() {
+  const [pestana, setPestana] = useState("presupuestos");
+  const [buscarCliente, setBuscarCliente] = useState("");
+  const [buscarPresupuesto, setBuscarPresupuesto] = useState("");
+  const [filtrarEstado, setFiltrarEstado] = useState("Todos");
   const [clientes, setClientes] = useState(null);
   const [cotizadorId, setCotizadorId] = useState(null);
   const [presupuestos, setPresupuestos] = useState(null);
@@ -58,8 +64,24 @@ export default function ClientesFinanzasReal() {
 
   const lookup = useMemo(() => new Map((clientes?.items || []).map(c => [Number(c.id), c.razon_social])), [clientes]);
   const pendientes = presupuestos?.items.filter(p => p.estado === "Pendiente") ?? [];
-  const aprobados = presupuestos?.items.filter(p => p.estado === "Aprobado") ?? [];
-  const totalAprobado = aprobados.reduce((sum, p) => sum + Number(p.monto_total || 0), 0);
+  const clientesFiltrados = useMemo(() => {
+    const termino = buscarCliente.trim().toLocaleLowerCase("es-CL");
+    return (clientes?.items || []).filter(c => !termino ||
+      [c.rut, c.razon_social, c.giro].some(v => String(v || "").toLocaleLowerCase("es-CL").includes(termino)));
+  }, [clientes, buscarCliente]);
+  const presupuestosFiltrados = useMemo(() => {
+    const termino = buscarPresupuesto.trim().toLocaleLowerCase("es-CL").replace(/^#/, "");
+    return (presupuestos?.items || []).filter(p =>
+      (filtrarEstado === "Todos" || p.estado === filtrarEstado) &&
+      (!termino || [p.id, lookup.get(Number(p.id_cliente)), p.estado].some(v =>
+        String(v || "").toLocaleLowerCase("es-CL").includes(termino))));
+  }, [presupuestos, buscarPresupuesto, filtrarEstado, lookup]);
+
+  function cambiarPestana(nueva) {
+    setPestana(nueva);
+    setNotice("");
+    setFormError("");
+  }
 
   async function submitCliente(e) {
     e.preventDefault();
@@ -79,6 +101,7 @@ export default function ClientesFinanzasReal() {
       const nuevo = await createCliente(payload);
       setNotice(`Cliente #${nuevo.id} registrado correctamente.`);
       setShowCliente(false);
+      setBuscarCliente("");
       await actualizar();
     } catch (err) { setFormError(errorText(err)); }
     finally { setSaving(false); }
@@ -98,6 +121,9 @@ export default function ClientesFinanzasReal() {
       const nuevo = await createPresupuesto({ id_cliente, monto_total, estado: "Pendiente" });
       setNotice(`Presupuesto #${nuevo.id} registrado como Pendiente.`);
       setShowPresupuesto(false);
+      setBuscarPresupuesto("");
+      setFiltrarEstado("Todos");
+      setCotizadorId(nuevo.id);
       await actualizar();
     } catch (err) { setFormError(errorText(err)); }
     finally { setSaving(false); }
@@ -116,35 +142,49 @@ export default function ClientesFinanzasReal() {
   }
 
   return (
-    <div>
+    <div className="omega-cf">
       <div className="page-head">
         <div>
-          <div className="eyebrow">PROYECTO OMEGA / DATOS REALES</div>
+          <div className="eyebrow">GESTIÓN COMERCIAL</div>
           <h2 className="page-title">Clientes y Finanzas</h2>
-          <p className="page-description">Clientes mandantes y presupuestos almacenados en Django y PostgreSQL.</p>
+          <p className="page-description">Clientes, presupuestos y cobranzas organizados en un solo lugar.</p>
         </div>
-        <div className="page-actions"><button className="btn ghost" onClick={actualizar} disabled={loading} type="button">{loading ? "Actualizando..." : "Actualizar"}</button></div>
+        {pestana !== "cobros" && <div className="page-actions">
+          <button className="btn ghost" onClick={actualizar} disabled={loading} type="button">
+            {loading ? "Actualizando..." : "Actualizar registros"}
+          </button>
+        </div>}
       </div>
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <strong>Alcance actual de Finanzas</strong>
-        <p className="helper">El backend permite gestionar clientes y presupuestos. La cobranza y las facturas de venta aún no tienen una API disponible; no se muestran cobros simulados como reales.</p>
+      <div className="omega-cf-tabs" role="tablist" aria-label="Secciones de clientes y finanzas">
+        {[
+          { id: "clientes", label: "Clientes" },
+          { id: "presupuestos", label: "Presupuestos" },
+          { id: "cobros", label: "Ventas y cobros" },
+        ].map(tab => <button key={tab.id} id={`omega-cf-tab-${tab.id}`} role="tab"
+          aria-selected={pestana === tab.id} aria-controls={`omega-cf-panel-${tab.id}`}
+          type="button" className={`omega-cf-tab ${pestana === tab.id ? "activo" : ""}`}
+          onClick={() => cambiarPestana(tab.id)}>
+          {tab.label}
+        </button>)}
       </div>
-      {notice && <div className="card" role="status" style={{ color: "#0b8d60", marginBottom: 16 }}>{notice}</div>}
-      {formError && <div className="card" role="alert" style={{ color: "#b32433", marginBottom: 16 }}>{formError}</div>}
-      {Object.entries(errores).map(([name, err]) => <div className="card" role="alert" key={name} style={{ marginBottom: 12, color: "#b32433" }}>Error en {name}: {err}</div>)}
+      {pestana !== "cobros" && notice && <div className="success-banner" role="status">{notice}</div>}
+      {pestana !== "cobros" && formError && <div className="error-banner" role="alert">{formError}</div>}
+      {Object.entries(errores).filter(([nombre]) => pestana === "clientes" ? nombre === "clientes" : pestana === "presupuestos" ? true : false).map(([name, err]) =>
+        <div className="error-banner" role="alert" key={name}>No se pudo consultar {name}: {err}</div>)}
 
-      <div className="stat-grid">
-        <Stat title="Clientes" value={clientes ? clientes.count : "—"} meta="Mandantes registrados" icon="♙"/>
-        <Stat title="Presupuestos" value={presupuestos ? presupuestos.count : "—"} meta="Documentos registrados" icon="▤" accent="#12a278"/>
-        <Stat title="Pendientes" value={presupuestos ? pendientes.length : "—"} meta="Presupuestos pendientes cargados" icon="!" accent="#ec9a25"/>
-        <Stat title="Monto aprobado" value={presupuestos ? money(totalAprobado) : "—"} meta="Presupuestos aprobados cargados" icon="$" accent="#8467e8"/>
-      </div>
-
+      {pestana === "clientes" && <section id="omega-cf-panel-clientes" role="tabpanel" aria-labelledby="omega-cf-tab-clientes">
       <div className="card" style={{ marginTop: 16 }}>
         <div className="page-heading">
           <h3>Clientes registrados</h3>
           <button type="button" className="btn primary" onClick={() => { setShowCliente(v => !v); setFormError(""); }}>{showCliente ? "Cancelar" : "+ Nuevo cliente"}</button>
+        </div>
+        <p className="helper omega-cf-intro">Consulta los clientes registrados o agrega uno nuevo cuando sea necesario.</p>
+        <div className="omega-cf-filtros">
+          <div className="form-field"><label htmlFor="omega-cf-buscar-cliente">Buscar cliente</label>
+            <input id="omega-cf-buscar-cliente" className="form-control" type="search"
+              value={buscarCliente} onChange={e => setBuscarCliente(e.target.value)} placeholder="Nombre, RUT o giro" />
+          </div>
         </div>
         {showCliente && <form onSubmit={submitCliente} style={{ marginBottom: 18 }}>
           <div className="form-grid">
@@ -156,16 +196,31 @@ export default function ClientesFinanzasReal() {
         </form>}
         {loading && <p className="helper">Consultando clientes...</p>}
         {clientes && <div className="table-scroll"><table className="data-table"><thead><tr><th>ID</th><th>RUT</th><th>Razón social</th><th>Giro</th></tr></thead><tbody>
-          {clientes.items.map(c => <tr key={c.id}><td>{c.id}</td><td>{c.rut}</td><td>{c.razon_social}</td><td>{c.giro}</td></tr>)}
+          {clientesFiltrados.map(c => <tr key={c.id}><td>{c.id}</td><td>{c.rut}</td><td>{c.razon_social}</td><td>{c.giro}</td></tr>)}
         </tbody></table></div>}
         {clientes && clientes.items.length === 0 && <p className="helper">No hay clientes registrados todavía.</p>}
+        {clientes && clientes.items.length > 0 && clientesFiltrados.length === 0 && <p className="helper">No se encontraron clientes con ese criterio.</p>}
         {clientes && clientes.count > clientes.items.length && <p className="helper">Mostrando {clientes.items.length} de {clientes.count} clientes. El servidor paginó la lista.</p>}
       </div>
+      </section>}
 
-      <div className="card" style={{ marginTop: 16 }}>
+      {pestana === "presupuestos" && <section id="omega-cf-panel-presupuestos" role="tabpanel" aria-labelledby="omega-cf-tab-presupuestos">
+      <div className="card omega-cf-main-card">
         <div className="page-heading">
           <h3>Presupuestos</h3>
           <button type="button" className="btn primary" disabled={!clientes?.items.length} onClick={() => { setShowPresupuesto(v => !v); setFormError(""); }}>{showPresupuesto ? "Cancelar" : "+ Nuevo presupuesto"}</button>
+        </div>
+        <p className="helper omega-cf-intro">{presupuestos ? `${pendientes.length} pendiente(s) entre los presupuestos cargados.` : "Consulta y gestiona los presupuestos de tus clientes."} Los importes presupuestados no representan dinero cobrado.</p>
+        <div className="omega-cf-filtros">
+          <div className="form-field"><label htmlFor="omega-cf-buscar-presupuesto">Buscar presupuesto</label>
+            <input id="omega-cf-buscar-presupuesto" className="form-control" type="search"
+              value={buscarPresupuesto} onChange={e => setBuscarPresupuesto(e.target.value)} placeholder="Número o cliente" />
+          </div>
+          <div className="form-field"><label htmlFor="omega-cf-filtrar-estado">Estado</label>
+            <select id="omega-cf-filtrar-estado" className="form-control" value={filtrarEstado} onChange={e => setFiltrarEstado(e.target.value)}>
+              {["Todos", ...ESTADOS].map(estado => <option key={estado} value={estado}>{estado}</option>)}
+            </select>
+          </div>
         </div>
         {showPresupuesto && <form onSubmit={submitPresupuesto} style={{ marginBottom: 18 }}>
           <div className="form-grid">
@@ -177,16 +232,21 @@ export default function ClientesFinanzasReal() {
         </form>}
         {loading && <p className="helper">Consultando presupuestos...</p>}
         {presupuestos && <div className="table-scroll"><table className="data-table"><thead><tr><th>ID</th><th>Cliente</th><th>Monto</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
-          {presupuestos.items.map(p => <tr key={p.id}>
+          {presupuestosFiltrados.map(p => <tr key={p.id}>
             <td>#{p.id}</td><td>{lookup.get(Number(p.id_cliente)) || `Cliente #${p.id_cliente}`}</td><td>{money(p.monto_total)}</td><td><Tag value={p.estado}/></td>
             <td><button className="btn ghost" type="button" onClick={() => setCotizadorId(prev => prev === p.id ? null : p.id)}>{cotizadorId === p.id ? 'Cerrar cotizador' : 'Cotizador inteligente'}</button>{p.estado === "Pendiente" ? <div className="top-actions"><button className="btn ghost" type="button" disabled={editingId != null || saving} onClick={() => cambiarEstado(p.id, "Aprobado")}>Aprobar</button><button className="btn ghost" type="button" disabled={editingId != null || saving} onClick={() => cambiarEstado(p.id, "Rechazado")}>Rechazar</button></div> : "—"}</td>
           </tr>)}
         </tbody></table></div>}
         {presupuestos && presupuestos.items.length === 0 && <p className="helper">Todavía no hay presupuestos registrados.</p>}
+        {presupuestos && presupuestos.items.length > 0 && presupuestosFiltrados.length === 0 && <p className="helper">No hay presupuestos que coincidan con los filtros.</p>}
         {presupuestos && presupuestos.count > presupuestos.items.length && <p className="helper">Mostrando {presupuestos.items.length} de {presupuestos.count} presupuestos. Los indicadores de estado consideran únicamente los registros cargados.</p>}
       </div>
-      {cotizadorId != null && <div className="card" style={{ marginTop: 16 }}><CotizadorInteligente key={cotizadorId} presupuestoId={cotizadorId} /></div>}
-      <FinanzasCobrosReal />
+      {cotizadorId != null && presupuestosFiltrados.some(p => Number(p.id) === Number(cotizadorId)) && <div className="card omega-cf-cotizador"><CotizadorInteligente key={cotizadorId} presupuestoId={cotizadorId} /></div>}
+      </section>}
+
+      {pestana === "cobros" && <section id="omega-cf-panel-cobros" role="tabpanel" aria-labelledby="omega-cf-tab-cobros">
+        <FinanzasCobrosReal />
+      </section>}
     </div>
   );
 }

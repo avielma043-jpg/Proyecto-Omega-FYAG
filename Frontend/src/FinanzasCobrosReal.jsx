@@ -39,6 +39,7 @@ export default function FinanzasCobrosReal() {
   const [clienteDoc, setClienteDoc] = useState('');
   const [tipoDoc, setTipoDoc] = useState('Factura');
   const [mostrarNuevo, setMostrarNuevo] = useState(false);
+  const [refrescarObras, setRefrescarObras] = useState(0);
   const [seleccion, setSeleccion] = useState(null);
   const [pagos, setPagos] = useState([]);
   const [anulacion, setAnulacion] = useState(null);
@@ -65,6 +66,11 @@ export default function FinanzasCobrosReal() {
       setCargando(false);
     }
   }, []);
+
+  const actualizarTodo = useCallback(() => {
+    setRefrescarObras(v => v + 1);
+    return actualizar();
+  }, [actualizar]);
 
   useEffect(() => { actualizar(); }, [actualizar]);
 
@@ -172,19 +178,16 @@ export default function FinanzasCobrosReal() {
   }
 
   return <section className="fin-seccion">
-    <div className="page-head fin-cabecera">
-      <div><div className="eyebrow">FINANZAS / DOCUMENTOS Y COBROS</div>
-        <h2 className="page-title">Ventas y cobranza</h2>
-        <p className="page-description">Documentos internos, abonos reales registrados y saldos pendientes.</p></div>
+    <div className="page-heading fin-cabecera">
+      <p className="helper">Consulta saldos, documentos y abonos registrados.</p>
       <div className="page-actions">
-        <button type="button" className="btn ghost" disabled={guardando || cargando} onClick={actualizar}>{cargando ? 'Actualizando...' : 'Actualizar'}</button>
+        <button type="button" className="btn ghost" disabled={guardando || cargando} onClick={actualizarTodo}>{cargando ? 'Actualizando...' : 'Actualizar cobros'}</button>
         <button type="button" className="btn primary" disabled={guardando} onClick={() => { setMostrarNuevo(v => !v); setError(''); }}>{mostrarNuevo ? 'Cancelar' : '+ Registrar venta'}</button>
       </div>
     </div>
-    <div className="fin-nota"><strong>Registro interno:</strong> estos documentos no son facturas electrónicas emitidas al SII. Los indicadores reflejan lo registrado aquí, no la utilidad neta ni la contabilidad completa de la empresa.</div>
+    <div className="fin-nota"><strong>Importante:</strong> los documentos son registros internos; no emiten facturas electrónicas del SII. Los montos son de cobranza, no de utilidad neta.</div>
     {error && <div role="alert" className="error-banner fin-mensaje">{error}</div>}
     {aviso && <div role="status" className="success-banner fin-mensaje">{aviso}</div>}
-    <ObrasParaCobrar onRegistrado={actualizar} />
     <div className="fin-indicadores">
       {[
         ['Facturado acumulado', resumen && money(resumen.facturado_acumulado)],
@@ -193,6 +196,7 @@ export default function FinanzasCobrosReal() {
         ['Saldo vencido', resumen && money(resumen.saldo_vencido)],
       ].map(([titulo, valor]) => <div key={titulo} className="card fin-indicador"><small>{titulo}</small><strong>{valor ?? '—'}</strong></div>)}
     </div>
+    <ObrasParaCobrar onRegistrado={actualizar} refreshTick={refrescarObras} />
 
     {mostrarNuevo && <div className="card fin-panel">
       <h3>Registrar documento de venta</h3>

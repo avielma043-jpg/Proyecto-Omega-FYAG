@@ -30,6 +30,14 @@ export default function PagosComprasPanel({ documentos = [] }) {
   const puedeGestionar = ['Administrador General', 'Administración'].includes(sesion?.nombre_rol);
   const opciones = useMemo(() => documentos.filter((d) => ['Factura', 'Boleta'].includes(d.tipo_documento)), [documentos]);
   const [id, setId] = useState('');
+  const [buscarDocumento, setBuscarDocumento] = useState('');
+  const [mostrarHistorial, setMostrarHistorial] = useState(false);
+  const opcionesVisibles = useMemo(() => {
+    const consulta = buscarDocumento.toLocaleLowerCase('es-CL').trim();
+    return opciones.filter(d => String(d.id) === String(id) ||
+      [d.folio, d.tipo_documento, d.id].some(valor =>
+        String(valor || '').toLocaleLowerCase('es-CL').includes(consulta)));
+  }, [buscarDocumento, id, opciones]);
   const [resumen, setResumen] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -57,7 +65,7 @@ export default function PagosComprasPanel({ documentos = [] }) {
   }, [id]);
 
   useEffect(() => { actualizar(); }, [actualizar]);
-  useEffect(() => { setOk(''); setError(''); setUid(''); }, [id]);
+  useEffect(() => { setOk(''); setError(''); setUid(''); setMostrarHistorial(false); }, [id]);
 
   async function registrar(e) {
     e.preventDefault();
@@ -108,9 +116,13 @@ export default function PagosComprasPanel({ documentos = [] }) {
         <button type="button" onClick={actualizar} disabled={cargando || !id} className="opc-btn">Actualizar</button>
       </div>
       {opciones.length === 0 ? <p>No hay facturas o boletas disponibles para registrar pagos.</p> : <>
+        <label className="opc-field opc-buscar-documento">Buscar factura o boleta
+          <input type="search" placeholder="Folio, número o tipo de documento"
+            value={buscarDocumento} onChange={e => setBuscarDocumento(e.target.value)} />
+        </label>
         <label className="opc-field">Documento de compra
           <select value={id} onChange={(e) => { setId(e.target.value); setResumen(null); }}>
-            {opciones.map((d) => <option key={d.id} value={d.id}>#{d.id} · {d.tipo_documento} {d.folio} · {clp(d.total_final)}</option>)}
+            {opcionesVisibles.map((d) => <option key={d.id} value={d.id}>#{d.id} · {d.tipo_documento} {d.folio} · {clp(d.total_final)}</option>)}
           </select>
         </label>
         {error && <p role="alert" className="opc-error">{error}</p>}
@@ -120,7 +132,7 @@ export default function PagosComprasPanel({ documentos = [] }) {
             <div><small>Total del documento</small><strong>{clp(resumen.total_final)}</strong></div>
             <div><small>Pagado</small><strong>{clp(resumen.total_pagado)}</strong></div>
             <div><small>Saldo pendiente</small><strong>{clp(resumen.saldo_pendiente)}</strong></div>
-            <div><small>Estado</small><strong>{resumen.esta_vencido ? 'Vencido' : resumen.estado_pago}</strong></div>
+            <div><small>Estado</small><strong>{resumen.esta_vencido ? 'Vencido' : ({ PENDIENTE: 'Pendiente', ABONADA: 'Abonada', PAGADA: 'Pagada' }[resumen.estado_pago] || resumen.estado_pago)}</strong></div>
           </div>
           {puedeGestionar && <div className="opc-due"><label>Vencimiento del documento <input type="date" value={fechaVencimiento} onChange={(e) => setFechaVencimiento(e.target.value)} /></label><button type="button" className="opc-btn" disabled={guardando} onClick={guardarVencimiento}>Guardar vencimiento</button></div>}
           {puedeGestionar && resumen.saldo_pendiente > 0 && <form className="opc-form" onSubmit={registrar}>
@@ -134,16 +146,21 @@ export default function PagosComprasPanel({ documentos = [] }) {
             <label>Referencia bancaria o boleta (opcional)<input maxLength={100} value={pago.referencia_comprobante} onChange={(e) => { setPago({ ...pago, referencia_comprobante: e.target.value }); setUid(''); }} placeholder="Ej. transferencia 123456"/></label>
             <button type="submit" className="opc-btn opc-primary" disabled={guardando}>{guardando ? 'Registrando…' : 'Confirmar pago'}</button>
           </form>}
-          <h4>Historial de pagos</h4>
+          <button type="button" className="opc-btn opc-historial-toggle"
+            aria-expanded={mostrarHistorial} onClick={() => setMostrarHistorial(v => !v)}>
+            {mostrarHistorial ? 'Ocultar historial' : `Ver historial (${resumen.pagos.length})`}
+          </button>
+          {mostrarHistorial && <div className="opc-historial-contenido">
           {!resumen.pagos.length ? <p>Aún no hay pagos registrados.</p> : <div className="opc-table-wrap"><table className="opc-table"><thead><tr><th>Fecha</th><th>Monto</th><th>Medio</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
             {resumen.pagos.map((item) => <tr key={item.id}>
-              <td>{item.fecha_pago}</td><td>{clp(item.monto)}</td><td>{item.medio_pago}</td><td>{item.estado}</td>
+              <td>{item.fecha_pago}</td><td>{clp(item.monto)}</td><td>{item.medio_pago}</td><td>{item.estado === 'ACTIVO' ? 'Vigente' : item.estado === 'ANULADO' ? 'Anulado' : item.estado}</td>
               <td><button type="button" className="opc-btn" onClick={() => descargar(item.id)}>PDF interno</button>
                 {puedeGestionar && item.estado === 'ACTIVO' && <button type="button" className="opc-btn" onClick={() => { setAnulandoId(item.id); setMotivo(''); }}>Anular</button>}
                 {anulandoId === item.id && <div className="opc-void"><label>Motivo de anulación (mín. 5 caracteres)<input value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} /></label><button type="button" className="opc-btn" disabled={guardando || motivo.trim().length < 5} onClick={() => anular(item.id)}>Confirmar anulación</button><button type="button" className="opc-btn" onClick={() => setAnulandoId(null)}>Cancelar</button></div>}
               </td>
             </tr>)}
           </tbody></table></div>}
+          </div>}
         </>}
       </>}
     </section>
