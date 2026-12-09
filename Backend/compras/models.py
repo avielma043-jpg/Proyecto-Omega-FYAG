@@ -1,7 +1,9 @@
+import uuid
 """
 Modelos de datos para el módulo de Compras y Proveedores (Proyecto Omega - FYAG).
 """
 from django.db import models
+from django.conf import settings
 from logistica.models import Articulo
 
 
@@ -55,6 +57,8 @@ class DocumentoCompra(models.Model):
     tipo_documento = models.CharField(max_length=30, choices=DOCUMENTO_CHOICES)
     folio = models.CharField(max_length=50)
     fecha_ingreso = models.DateField()
+    fecha_vencimiento = models.DateField(null=True, blank=True)
+    estado_pago = models.CharField(max_length=15, default='PENDIENTE', choices=[('PENDIENTE','Pendiente'),('ABONADA','Abonada'),('PAGADA','Pagada')])
 
     # Campos financieros obligatoriamente en Integer (Pesos Chilenos)
     subtotal = models.IntegerField(default=0)
@@ -99,3 +103,23 @@ class DetalleCompra(models.Model):
         self.costo_neto_final = int(round(Decimal(self.costo_base) * factor))
         
         super().save(*args, **kwargs)
+
+
+class PagoCompra(models.Model):
+    """Pago interno a proveedores, revocable sin borrado y con UUID para reintentos."""
+    id = models.AutoField(primary_key=True)
+    client_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    documento = models.ForeignKey(DocumentoCompra, on_delete=models.PROTECT, related_name='pagos')
+    tipo_pago = models.CharField(max_length=15, choices=[('ABONO','Abono parcial'),('PAGO_TOTAL','Pago total')])
+    monto = models.IntegerField()
+    fecha_pago = models.DateField()
+    medio_pago = models.CharField(max_length=20, choices=[('TRANSFERENCIA','Transferencia'),('EFECTIVO','Efectivo'),('CHEQUE','Cheque'),('TARJETA','Tarjeta')])
+    referencia_comprobante = models.CharField(max_length=100, blank=True, default='')
+    estado = models.CharField(max_length=15, default='ACTIVO', choices=[('ACTIVO','Activo'),('ANULADO','Anulado')])
+    motivo_anulacion = models.TextField(blank=True, default='')
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='pagos_compras_registrados')
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'compras_pago'
+        ordering = ['-fecha_pago','-id']

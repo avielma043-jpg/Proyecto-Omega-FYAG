@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { money, costWork } from './data';
 import { Brand, Tag } from './ui';
+import TecnicoGastosReal from './components/obras/TecnicoGastosReal';
 
 function SignaturePad({ value, onSave, disabled }) {
   const canvasRef=useRef(null);
@@ -22,7 +23,7 @@ function SignaturePad({ value, onSave, disabled }) {
   return <canvas ref={canvasRef} className="signature-pad" width={640} height={180} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Dibujar firma del cliente"/>;
 }
 
-export default function Technician({ demo, actions, toast, back, isReal }) {
+function TechnicianDemo({ demo, actions, toast, back, isReal }) {
   const [tab,setTab]=useState('works');
   const [workId,setWorkId]=useState('OB-0032');
   const [search,setSearch]=useState('');
@@ -54,4 +55,12 @@ export default function Technician({ demo, actions, toast, back, isReal }) {
         <button className="btn primary full section-gap" disabled={locked} onClick={()=>{if(actions.submitService(workId))setTab('works')}}>Enviar hoja de servicio para revisión</button></>}
       <div className="test-banner">Módulo frontend: al recargar la página se pierden todos los cambios de demostración.</div>
     </div></div></div>;
+}
+
+
+// En sesión autenticada muestra gastos REALES; sin JWT conserva la demo original.
+export default function Technician(props) {
+  return props.isReal
+    ? <TecnicoGastosReal back={props.back} />
+    : <TechnicianDemo {...props} />;
 }

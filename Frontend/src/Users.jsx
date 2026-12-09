@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { PageHeading, Tag, DataCard, FormField, Modal } from './ui';
+import { PageHeading, Tag, FormField } from './ui';
+import './usuarios-simples.css';
+// OMEGA_USUARIOS_SIMPLIFICADOS
 import { createUser, editUser } from './api';
 
 export default function Users({ auth, users, roles, loading, error, refreshUsers, changeAuth, toast, expireSession }) {
@@ -35,7 +37,7 @@ export default function Users({ auth, users, roles, loading, error, refreshUsers
       if(create)await createUser(payload,auth,changeAuth);
       else await editUser(item.id_usuario,payload,auth,changeAuth);
       setSelected(null);
-      toast(create?'Usuario creado en Django.':'Usuario actualizado en Django.');
+      toast(create?'Usuario creado correctamente.':'Usuario actualizado correctamente.');
       await refreshUsers();
     } catch (err) {
       setSubmitError(err.message);
@@ -43,19 +45,12 @@ export default function Users({ auth, users, roles, loading, error, refreshUsers
     } finally {setSaving(false);}
   }
   return <>
-    <div className="real-only-note"><b>Módulo conectado a Django:</b> los datos que consultes o guardes aquí sí afectan a la base de datos configurada en el backend. Utiliza cuentas de prueba.</div>
-    <PageHeading title="Usuarios, roles y seguridad" description="Administración de usuarios mediante la API REST de Django y controles RBAC." actions={<>
+    <PageHeading title="Usuarios y permisos" description="Administra las cuentas y los accesos de tu equipo." actions={<>
       <button className="btn ghost" onClick={refreshUsers} disabled={loading}>↻ Actualizar</button>
       <button className="btn primary" onClick={()=>{setSelected({type:'create'});setSubmitError('')}} disabled={loading||!roles.length}>+ Crear usuario</button>
     </>}/>
-    <div className="card"><div className="toolbar"><input className="form-control search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar por usuario, RUT o rol" aria-label="Buscar usuarios"/><span className="helper">{users.length} usuarios registrados</span></div>
-      {loading&&<div className="test-banner">Consultando usuarios y roles a Django…</div>}
-      {error&&<div className="error-banner">{error}</div>}
-      <div className="table-wrap"><table className="data-table"><thead><tr><th>Usuario</th><th>RUT</th><th>Email</th><th>Perfil</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{filtered.map(u=><tr key={u.id_usuario}><td><b>{u.username}</b><small>{`${u.first_name||''} ${u.last_name||''}`.trim()||'Sin nombre'}</small></td><td>{u.rut}</td><td>{u.email||'—'}</td><td>{u.nombre_rol||'—'}</td><td><Tag value={u.estado_activo?'Activo':'Inactivo'}/></td><td><button className="btn tiny subtle" onClick={()=>{setSelected({type:'edit',id:u.id_usuario});setSubmitError('')}}>Editar</button></td></tr>)}</tbody></table></div>
-      {!loading&&!filtered.length&&<div className="empty">No hay usuarios para mostrar.</div>}
-    </div>
-    <div className="grid-2 equal section-gap"><DataCard title="Control de acceso basado en roles" sub="Permisos del servidor"><p className="helper">La API solo permite gestionar usuarios a Administración o Administrador General. El perfil Administración no puede asignar Administrador General.</p></DataCard><DataCard title="Registro de auditoría" sub="Disponible en el modelo Django"><p className="helper">Al crear o editar usuarios, el backend registra operaciones en su tabla LogAuditoria. El ZIP actual no expone todavía un endpoint para visualizar esos registros.</p></DataCard></div>
-    {(create||editing)&&<Modal title={create?'Crear usuario real en Django':`Editar usuario · ${item?.username||''}`} onClose={()=>{if(!saving)setSelected(null)}}>
+    {(create||editing)&&<section className="card omega-usuario-form" role="region" aria-label={create ? 'Crear usuario' : 'Editar usuario'}>
+      <div className="page-heading"><h3>{create ? 'Crear usuario' : `Editar usuario · ${item?.username || ''}`}</h3><button type="button" className="btn ghost" disabled={saving} onClick={()=>setSelected(null)}>Cerrar</button></div>
       <form onSubmit={submit} key={create?'new':item?.id_usuario}>
         <div className="form-grid">
           <FormField label="Usuario"><input className="form-control" name="username" defaultValue={item?.username||''} disabled={editing} required maxLength={150}/></FormField>
@@ -70,6 +65,13 @@ export default function Users({ auth, users, roles, loading, error, refreshUsers
         {submitError&&<div className="error-banner" role="alert">{submitError}</div>}
         <div className="modal-footer"><button type="button" className="btn ghost" disabled={saving} onClick={()=>setSelected(null)}>Cancelar</button><button className="btn primary" disabled={saving}>{saving?'Guardando…':create?'Crear usuario':'Guardar cambios'}</button></div>
       </form>
-    </Modal>}
+    </section>}
+    <div className="card"><div className="toolbar"><input className="form-control search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar por usuario, RUT o rol" aria-label="Buscar usuarios"/><span className="helper">{users.length} usuarios registrados</span></div>
+      {loading&&<div className="test-banner">Cargando usuarios…</div>}
+      {error&&<div className="error-banner">{error}</div>}
+      <div className="table-wrap omega-usuarios-tabla"><table className="data-table"><thead><tr><th>Usuario</th><th>RUT</th><th>Email</th><th>Perfil</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{filtered.map(u=><tr key={u.id_usuario}><td><b>{u.username}</b><small>{`${u.first_name||''} ${u.last_name||''}`.trim()||'Sin nombre'}</small></td><td>{u.rut}</td><td>{u.email||'—'}</td><td>{u.nombre_rol||'—'}</td><td><Tag value={u.estado_activo?'Activo':'Inactivo'}/></td><td><button className="btn tiny subtle" onClick={()=>{setSelected({type:'edit',id:u.id_usuario});setSubmitError('')}}>Editar</button></td></tr>)}</tbody></table></div>
+      {!loading&&!filtered.length&&<div className="empty">No hay usuarios para mostrar.</div>}
+    </div>
+
   </>;
 }

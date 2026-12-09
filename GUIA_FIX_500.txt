@@ -1,0 +1,21 @@
+CORRECCIÓN ERROR HTTP 500 — VINCULAR CLIENTE
+
+Causa: select_for_update() junto a select_related() sobre relaciones
+opcionales produce LEFT OUTER JOIN y PostgreSQL puede lanzar:
+NotSupportedError: FOR UPDATE cannot be applied to the nullable side of an outer join.
+
+Se modifica SOLO Backend/obras/views_flujo_solicitud.py:
+se conserva el bloqueo de la solicitud, sin unir otras tablas en esa consulta.
+No requiere nuevas migraciones ni modificar la base de datos.
+
+INSTALACIÓN (PowerShell, desde carpeta raíz del proyecto):
+1) git branch --show-current
+2) git status --short
+3) Copy-Item .\Backend\obras\views_flujo_solicitud.py .\Backend\obras\views_flujo_solicitud.py.bak
+4) Expand-Archive -LiteralPath "$env:USERPROFILE\Downloads\Omega_Fix_500_Vincular_Cliente.zip" -DestinationPath (Get-Location).Path -Force
+5) cd Backend
+6) & "C:\Users\hp\Downloads\omega githud\Omega-main backend\.venv\Scripts\python.exe" manage.py check
+7) Reiniciar runserver y reintentar Vincular cliente.
+
+AVISO: el respaldo .bak está sin seguimiento Git; no lo subas.
+Si sigue el error, revisa el traceback completo que imprime Django.

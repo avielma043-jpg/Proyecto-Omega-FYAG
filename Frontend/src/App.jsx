@@ -14,6 +14,7 @@ import DashboardReal from "./DashboardReal";
 import ClientesFinanzasReal from "./ClientesFinanzasReal";
 import ReportesReal from "./ReportesReal";
 import SolicitudesReal from "./SolicitudesReal";
+import "./omega-experiencia-unificada.css";
 
 const defaultUsersState={ users:[], roles:[], loading:false, loaded:false, error:'' };
 
@@ -100,7 +101,6 @@ navigate(
   const [apiState,setApiState]=useState(defaultUsersState);
   const [loginBusy,setLoginBusy]=useState(false);
   const [loginError,setLoginError]=useState('');
-  const [demoRole,setDemoRole]=useState('Administrador General');
   const puedeSolicitudes = !!auth && ['Administrador General','Administración / Finanzas','Supervisor de Obras'].includes(role);
   const can = id => id === 'solicitudes' ? puedeSolicitudes : (ACCESS[role]||[]).includes(id);
   const canInventory = ['Administrador General','Bodega / Logística'].includes(role);
@@ -113,7 +113,7 @@ navigate(
   },[]);
   useEffect(()=>()=>clearTimeout(toastTimer.current),[]);
 
-  
+
 function logout(message) {
   clearSession();
 
@@ -127,23 +127,10 @@ function logout(message) {
 }
 
 
-function demoLogin() {
-  setLogged(true);
-  changeAuth(null);
-  setRole(demoRole);
-  setApiState(defaultUsersState);
-
-  navigate(
-    demoRole === "Técnico en Terreno"
-      ? "/tech"
-      : "/dashboard",
-    { replace: true });notify("Ingresaste a la demostración. Los datos se mantienen solo en esta página.");}
-
 
 function go(id) {if (can(id)) {navigate(`/${id}`);
   } else {
     notify("Tu perfil no tiene acceso a esa sección.",true);}}
-  function resetDemo(){if(window.confirm('¿Restaurar los datos de ejemplo? Se perderán los cambios temporales.')){setDemo(seed());notify('Datos de demostración restaurados.')}}
 
   const refreshUsers=useCallback(async()=>{
     if(!useAuthStore.getState().session || !['Administrador General','Administración / Finanzas'].includes(role))return;
@@ -249,7 +236,8 @@ function go(id) {if (can(id)) {navigate(`/${id}`);
   const techActions={saveDescription,saveHours,addTechItem,addPhoto,saveSignature,submitService};
 
 // Si no inició sesión, solo puede ver el login.
-if (!logged && currentPage !== "login") {
+// OMEGA_LOGIN_SOLO_AUTENTICADO
+if ((!logged || !auth) && currentPage !== "login") {
   return <Navigate to="/login" replace />;
 }
 
@@ -290,13 +278,12 @@ if (
   );
 }
 
-  if(!logged)return <><div className="login-screen"><section className="login-visual"><Brand/>
+  if(!logged || !auth)return <><div className="login-screen"><section className="login-visual"><Brand/>
       <div><span className="eyebrow" style={{color:'#a1d5ff'}}>PROYECTO OMEGA · FYAG</span><h1>Gestión eficiente<br/>para un mejor servicio.</h1><p>Plataforma de gestión integrada para inventario, obras, finanzas y servicios técnicos en terreno.</p></div>
-      <div className="login-features"><span>▣ Inventario trazable</span><span>♧ Control de obras</span><span>▤ Servicio móvil PWA (prototipo)</span><span>♙ Roles RBAC</span></div>
-    </section><section className="login-form-area"><div className="login-panel"><Brand dark={false}/><div style={{marginTop:45}}><span className="eyebrow">ACCESO EMPRESARIAL</span><h2>Bienvenido a Omega.</h2><p>Ingresa con tus credenciales de Django, o utiliza el modo demostración sin base de datos.</p></div>
-      <form onSubmit={realLogin}><div className="form-field"><label>Usuario Django</label><input className="form-control" name="username" autoComplete="username" placeholder="admin" required/></div><div className="form-field"><label>Contraseña</label><input className="form-control" name="password" type="password" autoComplete="current-password" required/></div>{loginError&&<div className="error-banner" role="alert">{loginError}</div>}<button className="btn primary full" disabled={loginBusy}>{loginBusy?'Conectando a Django…':'Iniciar sesión con Django'}</button></form>
-      <p style={{marginTop:16}}><a href="/">← Ir al sitio público de FYAG</a></p><div className="login-note"><b>Conexión real:</b> utiliza la API Django en <code>/api/auth/login/</code>. Si Django no está iniciado, el acceso real no estará disponible.</div>
-      <div className="divide" style={{marginTop:24}}></div><p><b>Modo demostración</b> — no escribe datos en PostgreSQL.</p><div className="form-field"><label>Perfil de prueba</label><select value={demoRole} onChange={e=>setDemoRole(e.target.value)} className="form-control">{ROLES.map(r=><option key={r}>{r}</option>)}</select></div><button className="btn ghost full" onClick={demoLogin}>Entrar a demostración</button>
+      <div className="login-features"><span>▣ Inventario trazable</span><span>♧ Control de obras</span><span>▤ Portal técnico móvil</span><span>♙ Accesos según perfil</span></div>
+    </section><section className="login-form-area"><div className="login-panel"><Brand dark={false}/><div style={{marginTop:45}}><span className="eyebrow">ACCESO EMPRESARIAL</span><h2>Bienvenido a Omega.</h2><p>Ingresa con tu cuenta de trabajo para acceder al sistema.</p></div>
+      <form onSubmit={realLogin}><div className="form-field"><label>Usuario</label><input className="form-control" name="username" autoComplete="username" placeholder="admin" required/></div><div className="form-field"><label>Contraseña</label><input className="form-control" name="password" type="password" autoComplete="current-password" required/></div>{loginError&&<div className="error-banner" role="alert">{loginError}</div>}<button className="btn primary full" disabled={loginBusy}>{loginBusy?'Iniciando sesión…':'Iniciar sesión'}</button></form>
+      <p style={{marginTop:16}}><a href="/">← Ir al sitio público de FYAG</a></p><div className="login-note"><b>Acceso de trabajadores:</b> utiliza la cuenta asignada por tu organización.</div>
     </div></section></div>{toastData&&<div className={`fixed-toast ${toastData.isError?'error':''}`}>{toastData.message}</div>}</>;
 
 
@@ -312,7 +299,7 @@ if (
               ? logout()
               : navigate("/dashboard")
           }
-          isReal={!!auth}
+          isReal={true}
         />
 
         {toastData && (
@@ -445,7 +432,7 @@ if (
               <div>
                 {role}
                 <small>
-                  {auth?.username || "Perfil de prueba"}
+                  {auth?.username || "Usuario"}
                 </small>
               </div>
             </div>
@@ -472,28 +459,8 @@ if (
             </div>
 
             <div className="top-actions">
-              <span
-                className={`pill ${auth ? "" : "demo"}`}
-              >
-                <span className="dot" />
-                {auth
-                  ? "Sesión JWT · Django"
-                  : "Modo demostración"}
-              </span>
-
-              <button
-                className="btn ghost sm"
-                onClick={resetDemo}
-              >
-                ↻ Reiniciar demo
-              </button>
-
-              <button
-                className="btn primary sm"
-                onClick={() => navigate("/tech")}
-              >
-                ▣ Vista técnico (demo)
-              </button>
+              <span className="pill"><span className="dot" /> Sesión iniciada</span>
+              <button className="btn primary sm" onClick={() => navigate("/tech")}>Portal técnico</button>
             </div>
           </header>
 
