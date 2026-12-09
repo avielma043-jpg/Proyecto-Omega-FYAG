@@ -4,6 +4,7 @@ import { money, nfmt } from "./data";
 import { getDashboardKPIs, getAlertasStock } from "./services/dashboardApi";
 import { getArticulos } from "./services/logisticaApi";
 import { getObras } from "./services/obrasApi";
+import WidgetVencimientos from "./components/finanzas/WidgetVencimientos";
 
 const INITIAL = { kpis: null, inventario: null, obras: null, alertas: null };
 
@@ -149,6 +150,10 @@ export default function DashboardReal({ role, go, openTech }) {
           tint="#f0eafa"
         />
       </div>
+
+      {(["Administrador General", "Administración / Finanzas", "Administración"].includes(role)) && (
+        <WidgetVencimientos go={go} />
+      )}
 
       <div className="grid-2">
         <DataCard title="Obras recientes" sub="Trabajos registrados en el sistema">

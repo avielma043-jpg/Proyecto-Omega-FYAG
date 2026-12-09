@@ -1,4 +1,5 @@
 from django.urls import path
+from .alertas_vencimiento_api import AlertasVencimientoAPIView
 from .views import (DocumentoVentaListCreateAPIView, DocumentoVentaDetailAPIView,
                     AnularDocumentoAPIView, PagoClienteListCreateAPIView, ResumenFinancieroAPIView)
 
@@ -6,6 +7,7 @@ from .views_obras_cobro import ObrasPendientesCobroAPIView, RegistrarVentaDesdeO
 
 app_name = 'finanzas'
 urlpatterns = [
+    path('alertas-vencimientos/', AlertasVencimientoAPIView.as_view(), name='alertas_vencimientos'),
     path('obras-por-facturar/', ObrasPendientesCobroAPIView.as_view(), name='obras_por_facturar'),
     path('documentos/desde-obra/', RegistrarVentaDesdeObraAPIView.as_view(), name='registrar_venta_desde_obra'),
     path('documentos/', DocumentoVentaListCreateAPIView.as_view(), name='documentos'),

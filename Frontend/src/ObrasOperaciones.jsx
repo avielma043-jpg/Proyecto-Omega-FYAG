@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { money } from "./data";
 import { getArticulos, getMovimientosCardex, createMovimiento } from "./services/logisticaApi";
-import { getRentabilidadObras } from "./services/reportesApi";
 import {
   getHorasTrabajadas,
   registrarHorasTrabajadas,
@@ -14,7 +13,6 @@ import {
 const EDITAN_TERRENO = ["Administrador General", "Administración", "Supervisor de Obras", "Técnico"];
 const EGRESAN_MATERIAL = ["Administrador General", "Bodega/Logística", "Técnico"];
 const CONSULTAN_CARDEX = ["Administrador General", "Administración", "Bodega/Logística", "Supervisor de Obras", "Consulta"];
-const CONSULTAN_RENTABILIDAD = ["Administrador General", "Administración", "Bodega/Logística", "Supervisor de Obras", "Consulta"];
 
 function obtenerLista(resultado) {
   if (Array.isArray(resultado)) return resultado;
@@ -117,19 +115,17 @@ function FirmaCliente({ firma, onFirma, disabled }) {
   </div>;
 }
 
-export default function ObrasOperaciones({ obra, sesion }) {
+export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
   const rol = sesion?.nombre_rol || "";
   const puedeTerreno = EDITAN_TERRENO.includes(rol);
   const puedeEgresar = EGRESAN_MATERIAL.includes(rol);
   const puedeLeerCardex = CONSULTAN_CARDEX.includes(rol);
-  const puedeVerRentabilidad = CONSULTAN_RENTABILIDAD.includes(rol);
   const obraCerrada = obra.estado === "Finalizada" || obra.estado === "Cancelada";
 
   const [horas, setHoras] = useState(null);
   const [hojas, setHojas] = useState(null);
   const [movimientos, setMovimientos] = useState(null);
   const [articulos, setArticulos] = useState(null);
-  const [rentabilidades, setRentabilidades] = useState(null);
   const [errores, setErrores] = useState({});
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState("");
@@ -155,7 +151,6 @@ export default function ObrasOperaciones({ obra, sesion }) {
       ["artículos", getArticulos, setArticulos],
     ];
     if (puedeLeerCardex) consultas.push(["movimientos de materiales", getMovimientosCardex, setMovimientos]);
-    if (puedeVerRentabilidad) consultas.push(["costos de obras", getRentabilidadObras, setRentabilidades]);
     const resultados = await Promise.allSettled(consultas.map(([, fn]) => fn()));
     const nuevosErrores = {};
     resultados.forEach((r, i) => {
@@ -170,7 +165,7 @@ export default function ObrasOperaciones({ obra, sesion }) {
     });
     setErrores(nuevosErrores);
     setCargando(false);
-  }, [puedeLeerCardex, puedeVerRentabilidad]);
+  }, [puedeLeerCardex]);
 
   useEffect(() => { actualizar(); }, [actualizar]);
 
@@ -178,7 +173,6 @@ export default function ObrasOperaciones({ obra, sesion }) {
   const hojasObra = useMemo(() => (hojas || []).filter(h => Number(h.id_obra) === Number(obra.id)), [hojas, obra.id]);
   const egresosObra = useMemo(() => (movimientos || []).filter(m => Number(m.id_obra) === Number(obra.id) && m.tipo_movimiento === "Egreso"), [movimientos, obra.id]);
   const articulosPorId = useMemo(() => new Map((articulos || []).map(a => [Number(a.id), a])), [articulos]);
-  const rentabilidad = (rentabilidades || []).find(r => Number(r.id) === Number(obra.id));
   const requisitos = [
     { label: "Técnico asignado", ok: Boolean(obra.id_tecnico) },
     { label: "Horas trabajadas registradas", ok: horas === null ? null : horasObra.length > 0 },
@@ -371,7 +365,7 @@ export default function ObrasOperaciones({ obra, sesion }) {
       No fue posible consultar {seccion}: {detalle}
     </div>)}
 
-    <div className="card" style={{ boxShadow: "none", marginBottom: 16 }}>
+    <div className="card" style={{ boxShadow: "none", marginBottom: 16, display: vista === "operacion" ? "none" : undefined }}>
       <h3>Requisitos para finalizar</h3>
       <p className="helper">Los cuatro requisitos deben cumplirse. El sistema comprobará todo antes de permitir el cierre.</p>
       <div className="grid-2 equal" style={{ gap: 8, marginTop: 12 }}>
@@ -387,7 +381,7 @@ export default function ObrasOperaciones({ obra, sesion }) {
       {!puedeLeerCardex && <p className="helper">El historial de materiales solo puede ser consultado por un perfil autorizado. El cierre será validado igualmente por el sistema.</p>}
     </div>
 
-    <div className="grid-2 equal" style={{ alignItems: "start", marginBottom: 16 }}>
+    <div className="grid-2 equal" style={{ alignItems: "start", marginBottom: 16, display: vista === "cierre" ? "none" : undefined }}>
       <div className="card" style={{ boxShadow: "none" }}>
         <h3>1. Horas trabajadas</h3>
         <p className="helper">Registra las horas realizadas por el técnico asignado y su costo unitario.</p>
@@ -483,7 +477,7 @@ export default function ObrasOperaciones({ obra, sesion }) {
       </div>
     </div>
 
-    <div className="card" style={{ boxShadow: "none", marginBottom: 16 }}>
+    <div className="card" style={{ boxShadow: "none", marginBottom: 16, display: vista === "operacion" ? "none" : undefined }}>
       <h3>3. Hojas de servicio y firma</h3>
       <p className="helper">El cliente debe firmar su conformidad. Puedes adjuntar el enlace de una fotografía ya subida a un servicio seguro.</p>
       {puedeTerreno && !obraCerrada && <form onSubmit={guardarHoja}>
@@ -507,15 +501,5 @@ export default function ObrasOperaciones({ obra, sesion }) {
           </button></td></tr>)}</tbody></table></div>}
     </div>
 
-    {puedeVerRentabilidad && <div className="card" style={{ boxShadow: "none" }}>
-      <h3>4. Costos y margen estimado</h3>
-      <p className="helper">Se calcula a partir del presupuesto asociado, las horas y los materiales utilizados. No representa dinero cobrado ni utilidad neta de la empresa.</p>
-      {rentabilidad ? <div className="form-grid" style={{ gap: 10, marginTop: 10 }}>
-        <div className="form-field"><label>Presupuesto asignado</label><strong>{obra.id_presupuesto ? money(rentabilidad.monto_presupuesto) : "Sin presupuesto"}</strong></div>
-        <div className="form-field"><label>Materiales</label><strong>{money(rentabilidad.costo_materiales)}</strong></div>
-        <div className="form-field"><label>Mano de obra</label><strong>{money(rentabilidad.costo_horas)}</strong></div>
-        <div className="form-field"><label>Margen estimado</label><strong>{obra.id_presupuesto ? money(rentabilidad.margen_neto) : "No disponible sin presupuesto"}</strong></div>
-      </div> : <p className="helper">No hay un cálculo de costos disponible para esta obra.</p>}
-    </div>}
   </section>;
 }

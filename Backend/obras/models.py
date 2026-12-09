@@ -1,8 +1,10 @@
 """
 Modelos de datos para el módulo de Clientes, Obras y Terreno (Proyecto Omega).
 """
+from decimal import Decimal
 from django.db import models
 from django.conf import settings
+from .comprobantes_private import PrivateGastoStorage, nombre_comprobante
 
 
 class ClienteMandante(models.Model):
@@ -45,9 +47,37 @@ class Presupuesto(models.Model):
     
     # Restricción: Financiero siempre en Integer
     monto_total = models.IntegerField(default=0)
+    # Extensión no destructiva: Javier / Cotizador Inteligente.
+    costo_teorico_total = models.IntegerField(default=0)
+    precio_venta_neto = models.IntegerField(default=0)
+    iva_estimado = models.IntegerField(default=0)
+    margen_objetivo_porcentaje = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('30.00'))
+    factor_imprevistos_porcentaje = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('5.00'))
 
     class Meta:
         db_table = 'obras_presupuesto'
+
+
+class DetallePresupuesto(models.Model):
+    TIPO_MATERIAL = 'MATERIAL'
+    TIPO_MANO_OBRA = 'MANO_OBRA'
+    TIPO_GASTO_DIRECTO = 'GASTO_DIRECTO'
+    TIPO_CHOICES = [
+        (TIPO_MATERIAL, 'Material'),
+        (TIPO_MANO_OBRA, 'Mano de obra'),
+        (TIPO_GASTO_DIRECTO, 'Gasto directo'),
+    ]
+    id = models.AutoField(primary_key=True)
+    presupuesto = models.ForeignKey(Presupuesto, on_delete=models.CASCADE, related_name='detalles')
+    tipo_item = models.CharField(max_length=20, choices=TIPO_CHOICES)
+    articulo = models.ForeignKey('logistica.Articulo', on_delete=models.PROTECT, null=True, blank=True, related_name='detalles_presupuesto')
+    descripcion = models.CharField(max_length=255)
+    cantidad = models.DecimalField(max_digits=10, decimal_places=2)
+    costo_unitario_estimado = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = 'obras_detalle_presupuesto'
+        ordering = ['id']
 
 
 class Obra(models.Model):
@@ -76,6 +106,47 @@ class Obra(models.Model):
 
     class Meta:
         db_table = 'obras_obra'
+
+
+class GastoObra(models.Model):
+    """Rendición con aprobación; sólo aprobados forman parte del costo real."""
+    PENDIENTE = 'PENDIENTE'
+    APROBADO = 'APROBADO'
+    RECHAZADO = 'RECHAZADO'
+    CATEGORIAS = [
+        ('VIATICO', 'Viáticos y alimentación'),
+        ('FLETE', 'Flete y transporte'),
+        ('ARRIENDO', 'Arriendo de equipos'),
+        ('SUBCONTRATO', 'Subcontratación'),
+        ('OTRO', 'Otro gasto directo'),
+    ]
+    ESTADOS = [
+        (PENDIENTE, 'Pendiente'),
+        (APROBADO, 'Aprobado'),
+        (RECHAZADO, 'Rechazado'),
+    ]
+
+    id = models.AutoField(primary_key=True)
+    obra = models.ForeignKey('obras.Obra', on_delete=models.PROTECT, related_name='gastos_directos')
+    categoria = models.CharField(max_length=20, choices=CATEGORIAS)
+    descripcion = models.CharField(max_length=255)
+    monto = models.PositiveBigIntegerField()
+    fecha_gasto = models.DateField()
+    numero_documento = models.CharField(max_length=50, blank=True, default='')
+    ruta_comprobante = models.CharField(max_length=500, blank=True, default='')
+    comprobante_archivo = models.FileField(blank=True, null=True, max_length=255, storage=PrivateGastoStorage(), upload_to=nombre_comprobante)
+    estado_aprobacion = models.CharField(max_length=15, choices=ESTADOS, default=PENDIENTE)
+    client_uuid = models.UUIDField(null=True, blank=True, unique=True, db_index=True)
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                       related_name='gastos_obra_rendidos')
+    aprobado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                     null=True, blank=True, related_name='gastos_obra_aprobados')
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'obras_gasto'
+        ordering = ['-fecha_gasto', '-id']
+        constraints = [models.CheckConstraint(condition=models.Q(monto__gt=0), name='obras_gasto_monto_positivo')]
 
 
 class HojaServicio(models.Model):

@@ -18,6 +18,12 @@ from core.views_lookups import ClientesLookupAPIView
 from .views_solicitudes import SolicitudPublicaAPIView, SolicitudListaAPIView, SolicitudDetalleAPIView
 from .views_flujo_solicitud import VincularClienteAPIView, CrearPresupuestoSolicitudAPIView, AprobarPresupuestoSolicitudAPIView, CrearObraSolicitudAPIView
 
+from .cotizador_api import CotizadorDetalleAPIView, PartidasAPIView, BorrarPartidaAPIView, SugerirPrecioAPIView
+
+from .rentabilidad_api import ObraRentabilidadAPIView, GastosObraAPIView, ValidarGastoAPIView
+
+from .comprobante_views import GastoComprobanteAPIView
+
 app_name = 'obras'
 
 urlpatterns = [
@@ -40,4 +46,12 @@ urlpatterns = [
     path('contactos-cliente/<int:pk>/', ContactoClienteDetailAPIView.as_view(), name='contacto_cliente_detail'),
     path('presupuestos/<int:pk>/', PresupuestoDetailAPIView.as_view(), name='presupuesto_detail'),
     path('lookups/clientes/', ClientesLookupAPIView.as_view(), name='lookup_clientes'),
+    path('obras/<int:pk>/rentabilidad/', ObraRentabilidadAPIView.as_view(), name='obra_rentabilidad'),
+    path('obras/<int:pk>/gastos/', GastosObraAPIView.as_view(), name='obra_gastos'),
+    path('gastos/<int:pk>/validar/', ValidarGastoAPIView.as_view(), name='validar_gasto'),
+    path('gastos/<int:pk>/comprobante/', GastoComprobanteAPIView.as_view(), name='gasto_comprobante'),
+    path('presupuestos/<int:pk>/cotizador/', CotizadorDetalleAPIView.as_view(), name='cotizador_detalle'),
+    path('presupuestos/<int:pk>/detalles/', PartidasAPIView.as_view(), name='cotizador_partidas'),
+    path('presupuestos/detalles/<int:pk>/', BorrarPartidaAPIView.as_view(), name='cotizador_borrar_partida'),
+    path('presupuestos/<int:pk>/sugerir-precio/', SugerirPrecioAPIView.as_view(), name='cotizador_sugerir_precio'),
 ]

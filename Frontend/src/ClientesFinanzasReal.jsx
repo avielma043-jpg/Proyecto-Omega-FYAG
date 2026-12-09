@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import FinanzasCobrosReal from './FinanzasCobrosReal';
+import CotizadorInteligente from './components/obras/CotizadorInteligente';
 import { Stat, Tag } from "./ui";
 import { money } from "./data";
 import {
@@ -28,6 +29,7 @@ const ESTADOS = ["Pendiente", "Aprobado", "Rechazado"];
 
 export default function ClientesFinanzasReal() {
   const [clientes, setClientes] = useState(null);
+  const [cotizadorId, setCotizadorId] = useState(null);
   const [presupuestos, setPresupuestos] = useState(null);
   const [errores, setErrores] = useState({});
   const [loading, setLoading] = useState(true);
@@ -177,12 +179,13 @@ export default function ClientesFinanzasReal() {
         {presupuestos && <div className="table-scroll"><table className="data-table"><thead><tr><th>ID</th><th>Cliente</th><th>Monto</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
           {presupuestos.items.map(p => <tr key={p.id}>
             <td>#{p.id}</td><td>{lookup.get(Number(p.id_cliente)) || `Cliente #${p.id_cliente}`}</td><td>{money(p.monto_total)}</td><td><Tag value={p.estado}/></td>
-            <td>{p.estado === "Pendiente" ? <div className="top-actions"><button className="btn ghost" type="button" disabled={editingId != null || saving} onClick={() => cambiarEstado(p.id, "Aprobado")}>Aprobar</button><button className="btn ghost" type="button" disabled={editingId != null || saving} onClick={() => cambiarEstado(p.id, "Rechazado")}>Rechazar</button></div> : "—"}</td>
+            <td><button className="btn ghost" type="button" onClick={() => setCotizadorId(prev => prev === p.id ? null : p.id)}>{cotizadorId === p.id ? 'Cerrar cotizador' : 'Cotizador inteligente'}</button>{p.estado === "Pendiente" ? <div className="top-actions"><button className="btn ghost" type="button" disabled={editingId != null || saving} onClick={() => cambiarEstado(p.id, "Aprobado")}>Aprobar</button><button className="btn ghost" type="button" disabled={editingId != null || saving} onClick={() => cambiarEstado(p.id, "Rechazado")}>Rechazar</button></div> : "—"}</td>
           </tr>)}
         </tbody></table></div>}
         {presupuestos && presupuestos.items.length === 0 && <p className="helper">Todavía no hay presupuestos registrados.</p>}
         {presupuestos && presupuestos.count > presupuestos.items.length && <p className="helper">Mostrando {presupuestos.items.length} de {presupuestos.count} presupuestos. Los indicadores de estado consideran únicamente los registros cargados.</p>}
       </div>
+      {cotizadorId != null && <div className="card" style={{ marginTop: 16 }}><CotizadorInteligente key={cotizadorId} presupuestoId={cotizadorId} /></div>}
       <FinanzasCobrosReal />
     </div>
   );

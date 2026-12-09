@@ -13,6 +13,7 @@ import {
   createDocumento
 } from "./services/comprasApi";
 import { getArticulos } from "./services/logisticaApi";
+import PagosComprasPanel from "./components/compras/PagosComprasPanel";
 
 
 function fechaLocalISO() {
@@ -754,6 +755,7 @@ async function handleCreateDocumento(event) {
         )}
       </div>
 
+      <PagosComprasPanel documentos={documentos} />
     </div>
   );
 }

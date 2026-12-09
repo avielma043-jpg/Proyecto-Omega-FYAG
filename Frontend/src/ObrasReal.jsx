@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Stat, Tag } from "./ui";
 import { money } from "./data";
 import ObrasOperaciones from "./ObrasOperaciones";
+import "./obras-pestanas-fase6a.css";
+import PanelRentabilidadObra from "./components/obras/PanelRentabilidadObra";
 import { useAuthStore } from "./stores/useAuthStore";
 import {
   getObras,
@@ -75,6 +77,7 @@ export default function ObrasReal() {
   const [estadoDestino, setEstadoDestino] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("Todos");
+  const [pestanaDetalle, setPestanaDetalle] = useState("resumen");
 
   const cargarTodo = useCallback(async () => {
     setCargando(true);
@@ -215,6 +218,7 @@ export default function ObrasReal() {
   }
 
   function seleccionarObra(obra) {
+    setPestanaDetalle(puedeEditar ? "resumen" : "operacion");
     setObraSeleccionadaId(obra.id);
     setFormError(""); setAviso("");
   }
@@ -350,8 +354,22 @@ export default function ObrasReal() {
             : "Sin presupuesto"}</strong></div>
         </div>
 
-        {puedeEditar ? <div className="grid-2 equal" style={{ marginTop: 14 }}>
-          <div className="card" style={{ boxShadow: "none" }}>
+        <div className="omega-obra-pestanas" role="tablist" aria-label="Secciones de la obra">
+          {[
+            { id: "resumen", label: "Resumen", financiero: true },
+            { id: "operacion", label: "Operación" },
+            { id: "gastos", label: "Gastos", financiero: true },
+            { id: "cierre", label: "Cierre" },
+          ].filter(p => !p.financiero || puedeEditar).map(p => (
+            <button key={p.id} type="button" role="tab" aria-selected={pestanaDetalle === p.id}
+              className={pestanaDetalle === p.id ? "omega-obra-tab activo" : "omega-obra-tab"}
+              onClick={() => setPestanaDetalle(p.id)}>{p.label}</button>
+          ))}
+        </div>
+        <p className="omega-ayuda-pestanas">Muestra solo la sección que necesitas. Los datos se guardan al confirmar cada formulario.</p>
+
+        {(pestanaDetalle === "operacion" || pestanaDetalle === "cierre") && (puedeEditar ? <div className="grid-2 equal" style={{ marginTop: 14 }}>
+          <div className="card" style={{ boxShadow: "none", display: pestanaDetalle === "operacion" ? undefined : "none" }}>
             <h3>Asignar o cambiar técnico</h3>
             <form onSubmit={guardarTecnico}>
               <div className="form-field">
@@ -369,7 +387,7 @@ export default function ObrasReal() {
               </button>
             </form>
           </div>
-          <div className="card" style={{ boxShadow: "none" }}>
+          <div className="card" style={{ boxShadow: "none", display: pestanaDetalle === "cierre" ? undefined : "none" }}>
             <h3>Gestionar estado</h3>
             <form onSubmit={cambiarEstado}>
               <div className="form-field">
@@ -383,9 +401,9 @@ export default function ObrasReal() {
               </button>
             </form>
           </div>
-        </div> : <p className="helper">Tu rol puede consultar las obras, pero no modificarlas.</p>}
+        </div> : <p className="helper">Tu rol puede consultar las obras, pero no modificarlas.</p>)}
 
-        {obraElegida.estado === "Finalizada" && ["Administrador General", "Administración"].includes(sesion?.nombre_rol) && (
+        {pestanaDetalle === "resumen" && obraElegida.estado === "Finalizada" && ["Administrador General", "Administración"].includes(sesion?.nombre_rol) && (
           <div className="card" style={{ margin: "14px 0", borderLeft: "4px solid #158b68" }}>
             <h3>Obra finalizada: preparar cobro</h3>
             <p className="helper">El trabajo está terminado. Si aún no tiene una venta registrada, Finanzas la mostrará como pendiente de facturación. El cliente no se considera pagado automáticamente.</p>
@@ -395,7 +413,14 @@ export default function ObrasReal() {
           </div>
         )}
 
-        <ObrasOperaciones key={obraElegida.id} obra={obraElegida} sesion={sesion} />
+        {puedeEditar && <div style={{ display: ["resumen", "gastos"].includes(pestanaDetalle) ? undefined : "none" }}>
+          <PanelRentabilidadObra key={`rentabilidad-${obraElegida.id}`} obraId={obraElegida.id}
+            rol={sesion?.nombre_rol} vista={pestanaDetalle === "gastos" ? "gastos" : "resumen"} />
+        </div>}
+        <div style={{ display: ["operacion", "cierre"].includes(pestanaDetalle) ? undefined : "none" }}>
+          <ObrasOperaciones key={obraElegida.id} obra={obraElegida} sesion={sesion}
+            vista={pestanaDetalle === "cierre" ? "cierre" : "operacion"} />
+        </div>
       </div>}
     </div>
   );
