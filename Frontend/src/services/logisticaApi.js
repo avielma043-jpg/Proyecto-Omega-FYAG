@@ -19,6 +19,11 @@ export async function createArticulo(payload) {
   return response.data;
 }
 
+export async function updateArticulo(id, payload) {
+  const response = await apiClient.patch(`logistica/articulos/${id}/`, payload);
+  return response.data;
+}
+
 export async function createMovimiento(payload) {
   const response = await apiClient.post(
     "logistica/cardex/",

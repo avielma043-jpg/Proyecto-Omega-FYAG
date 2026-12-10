@@ -6,6 +6,9 @@ import {
   createDocumento,
 } from "./services/comprasApi";
 import { getArticulos } from "./services/logisticaApi";
+import { rolDesdeSesion } from "./access.js";
+import { useAuthStore } from "./stores/useAuthStore.js";
+import ContactosEntidad from "./ContactosEntidad.jsx";
 import PagosComprasPanel from "./components/compras/PagosComprasPanel";
 import "./compras-pestanas-fase6d.css";
 
@@ -48,10 +51,12 @@ function crearLineaFactura(uid) {
 }
 
 export default function PurchasesReal() {
+  const rol = useAuthStore((state) => rolDesdeSesion(state.session));
   const [seccionCompras, setSeccionCompras] = useState("documentos");
   const [buscarProveedor, setBuscarProveedor] = useState("");
   const [buscarDocumento, setBuscarDocumento] = useState("");
   const [proveedores, setProveedores] = useState([]);
+  const [proveedorContactos, setProveedorContactos] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -498,6 +503,7 @@ export default function PurchasesReal() {
                     <th>Razón social</th>
                     <th>Dirección</th>
                     <th>Correo de pagos</th>
+                    <th>Acciones</th>
                   </tr>
                 </thead>
 
@@ -509,6 +515,11 @@ export default function PurchasesReal() {
                       <td>{proveedor.razon_social}</td>
                       <td>{proveedor.direccion}</td>
                       <td>{proveedor.email_pagos || "Sin correo"}</td>
+                      <td>
+                        <button type="button" className="btn ghost tiny" onClick={() => setProveedorContactos(proveedor)}>
+                          Contactos
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -519,6 +530,15 @@ export default function PurchasesReal() {
                 <p>No se encontraron proveedores con esa búsqueda.</p>
               )}
             </div>
+          )}
+          {proveedorContactos && (
+            <ContactosEntidad
+              key={proveedorContactos.id}
+              tipo="proveedor"
+              entidad={proveedorContactos}
+              editable={["Administrador General", "Administración / Finanzas", "Bodega / Logística"].includes(rol)}
+              cerrar={() => setProveedorContactos(null)}
+            />
           )}
         </div>
       )}

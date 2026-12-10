@@ -6,6 +6,8 @@ import { useAuthStore } from '../src/stores/useAuthStore.js';
 import { puedeAccederModulo, puedeAprobarPresupuestos, puedeEditarUsuario, puedeGestionarPagos, rolDesdeSesion, rolesAsignables } from '../src/access.js';
 import { mensajePago, validarCuentaPago } from '../src/services/contratoPagos.js';
 import { impedimentoAprobacion, obraVinculada, presupuestoConAprobacion } from '../src/presupuestos.js';
+import { datosReversa, interpretarCardex, movimientoReversible, originalesReversados } from '../src/cardex.js';
+import { createContacto, deleteContacto, getContactos, updateContacto } from '../src/services/contactosApi.js';
 
 const demo = seed();
 assert.equal(demo.items.length, 8);
@@ -88,6 +90,22 @@ assert.match(impedimentoAprobacion(presupuestoAprobado), /pendiente/);
 assert.equal(obraVinculada([{ id_presupuesto: null }, { id_presupuesto: '87' }], 87), true);
 assert.equal(obraVinculada([{ id_presupuesto: null }, { id_presupuesto: 88 }], 87), false);
 
+const ingreso = { id: 11, tipo_movimiento: 'Ingreso', id_articulo: 6, id_obra: 9, cantidad: '2.50', precio_unitario: 1500 };
+const reversa = { id: 12, tipo_movimiento: 'Reversa', id_movimiento_original: 11 };
+assert.equal(interpretarCardex([ingreso]).completo, true);
+assert.equal(interpretarCardex({ results: [ingreso], next: '/pagina-2', previous: null, count: 2 }).completo, false);
+assert.equal(interpretarCardex({ results: [ingreso], next: null, previous: null, count: 1 }).completo, true);
+assert.throws(() => interpretarCardex({}), /historial/);
+assert.equal(movimientoReversible(ingreso, originalesReversados([])), true);
+assert.equal(movimientoReversible(ingreso, originalesReversados([reversa])), false);
+assert.equal(movimientoReversible({ ...ingreso, tipo_movimiento: 'Cambio' }, new Set()), false);
+assert.equal(movimientoReversible({ ...ingreso, tipo_movimiento: 'Reversa' }, new Set()), false);
+const uuid = '1e11f923-59c6-4f8b-9798-b1dc4172da32';
+assert.deepEqual(datosReversa(ingreso, '  Ingreso duplicado  ', uuid), {
+  tipo_movimiento: 'Reversa', id_movimiento_original: 11, id_articulo: 6, id_obra: 9,
+  cantidad: '2.50', precio_unitario: 1500, motivo_reversa: 'Ingreso duplicado', client_uuid: uuid,
+});
+
 const originalAdapter = apiClient.defaults.adapter;
 const originalSession = useAuthStore.getState().session;
 const captures = [];
@@ -105,6 +123,8 @@ const responses = {
   'core/usuarios/': [{ id_usuario: 5, username: 'usuario-prueba', nombre_rol: adminRole }],
   'core/roles/': [{ id_rol: 1, nombre_rol: adminRole }],
   'core/usuarios/5/': { id_usuario: 5, estado_activo: true },
+  'obras/contactos-cliente/': [{ id: 21, id_cliente: 4 }],
+  'compras/contactos/': { results: [{ id: 22, id_proveedor: 8 }] },
 };
 
 apiClient.defaults.adapter = async (config) => {
@@ -113,6 +133,7 @@ apiClient.defaults.adapter = async (config) => {
     method,
     url: apiClient.getUri(config),
     authorization: config.headers.get('Authorization'),
+    payload: config.data ? JSON.parse(config.data) : undefined,
   });
 
   const status = method === 'POST' && config.url === 'core/usuarios/' ? 201 : 200;
@@ -143,6 +164,23 @@ try {
   for (const { authorization } of captures.slice(1)) {
     assert.equal(authorization, 'Bearer synthetic-access-token');
   }
+
+  const inicioContactos = captures.length;
+  const camposContacto = { nombre: 'Contacto sintético' };
+  assert.deepEqual(await getContactos('cliente', 4), responses['obras/contactos-cliente/']);
+  assert.deepEqual(await getContactos('proveedor', 8), responses['compras/contactos/'].results);
+  await createContacto('cliente', 4, camposContacto);
+  await createContacto('proveedor', 8, camposContacto);
+  await updateContacto('cliente', 21, camposContacto);
+  await deleteContacto('proveedor', 22);
+  assert.deepEqual(captures.slice(inicioContactos).map(({ method, url, payload }) => [method, url, payload]), [
+    ['GET', '/api/obras/contactos-cliente/?id_cliente=4', undefined],
+    ['GET', '/api/compras/contactos/?id_proveedor=8', undefined],
+    ['POST', '/api/obras/contactos-cliente/', { ...camposContacto, id_cliente: 4 }],
+    ['POST', '/api/compras/contactos/', { ...camposContacto, id_proveedor: 8 }],
+    ['PATCH', '/api/obras/contactos-cliente/21/', camposContacto],
+    ['DELETE', '/api/compras/contactos/22/', undefined],
+  ]);
 
   console.log('OK: permisos, roles y contratos HTTP con datos sintéticos');
 } finally {

@@ -2,17 +2,20 @@
 import React, {
   useCallback,
   useEffect,
+  useRef,
   useState
 } from "react";
 
 import {
   getArticulos,
   createArticulo,
+  updateArticulo,
   createMovimiento,
   getMovimientosCardex
 } from "./services/logisticaApi";
 
 import { money } from "./data";
+import { datosReversa, interpretarCardex, movimientoReversible, originalesReversados } from "./cardex.js";
 
 function getError(error) {
   const data = error.response?.data;
@@ -38,12 +41,22 @@ export default function InventoryReal({ role }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [articuloEdicion, setArticuloEdicion] = useState(null);
+  const [errorArticulo, setErrorArticulo] = useState("");
   const [error, setError] = useState("");
   const [savingMovement, setSavingMovement] = useState(false);
   const [success, setSuccess] = useState("");
   const [movimientos, setMovimientos] = useState([]);
   const [loadingCardex, setLoadingCardex] = useState(true);
   const [errorCardex, setErrorCardex] = useState("");
+  const [cardexCompleto, setCardexCompleto] = useState(false);
+  const [reversa, setReversa] = useState(null);
+  const [errorReversa, setErrorReversa] = useState("");
+  const [guardandoReversa, setGuardandoReversa] = useState(false);
+  const guardandoArticulo = useRef(false);
+  const tituloArticulo = useRef(null);
+  const movimientoEnCurso = useRef(false);
+  const consultaCardex = useRef(0);
 
 
   const canCreate = [
@@ -57,6 +70,9 @@ export default function InventoryReal({ role }) {
   "Bodega / Logística",
   "Bodega/Logística"
   ].includes(role);
+  const puedeReversar = role === "Administrador General";
+  const puedeEditarPrecio = ["Administrador General", "Administración / Finanzas"].includes(role);
+  const reversados = originalesReversados(movimientos);
 
   const cargarArticulos = useCallback(async () => {
     setLoading(true);
@@ -81,23 +97,28 @@ export default function InventoryReal({ role }) {
     cargarArticulos();
   }, [cargarArticulos]);
 
+  useEffect(() => {
+    if (showForm && articuloEdicion) tituloArticulo.current?.focus();
+  }, [showForm, articuloEdicion]);
+
 
 const cargarMovimientos = useCallback(async () => {
+  const consulta = ++consultaCardex.current;
   setLoadingCardex(true);
   setErrorCardex("");
+  setCardexCompleto(false);
 
   try {
-    const data = await getMovimientosCardex();
-
-    const lista = Array.isArray(data)
-      ? data
-      : data.results || [];
-
-    setMovimientos(lista);
+    const historial = interpretarCardex(await getMovimientosCardex());
+    if (consulta !== consultaCardex.current) return null;
+    setMovimientos(historial.movimientos);
+    setCardexCompleto(historial.completo);
+    return historial;
   } catch (error) {
-    setErrorCardex(getError(error));
+    if (consulta === consultaCardex.current) setErrorCardex(getError(error));
+    return null;
   } finally {
-    setLoadingCardex(false);
+    if (consulta === consultaCardex.current) setLoadingCardex(false);
   }
 }, []);
 
@@ -105,114 +126,63 @@ useEffect(() => {
   cargarMovimientos();
 }, [cargarMovimientos]);
 
-async function handleCreate(event) {
-    event.preventDefault();
-    if (saving || !canCreate) return;
-
-    const form = new FormData(event.currentTarget);
-
-    const payload = {
-      codigo_interno: String(
-        form.get("codigo_interno") || ""
-      ).trim(),
-
-      nombre: String(
-        form.get("nombre") || ""
-      ).trim(),
-
-      categoria: String(
-        form.get("categoria") || ""
-      ).trim(),
-
-      unidad_medida: String(
-        form.get("unidad_medida") || ""
-      ).trim(),
-
-      stock_minimo: String(
-        form.get("stock_minimo") || "0"
-      ),
-
-      precio_lista_vigente: Number(
-        form.get("precio_lista_vigente") || 0
-      )
-    };
-
-    setSaving(true);
-    setError("");
-    setSuccess("");
-
-    try {
-      await createArticulo(payload);
-
-      setShowForm(false);
-
-      await cargarArticulos();
-
-      setSuccess(
-        `Artículo "${payload.nombre}" registrado correctamente.`
-      );
-    } catch (err) {
-      setError(getError(err));
-    } finally {
-      setSaving(false);
-    }
-
-async function handleIngreso(event) {
+async function guardarArticulo(event) {
   event.preventDefault();
+  if (guardandoArticulo.current || !canCreate) return;
 
-  if (savingMovement || !canRegisterMovement) return;
-
-  const form = event.currentTarget;
-  const values = new FormData(form);
-
-  const articuloId = Number(values.get("id_articulo"));
-  const cantidad = Number(values.get("cantidad"));
-  const precio = Number(values.get("precio_unitario"));
-
-  if (
-    !Number.isInteger(articuloId) ||
-    articuloId <= 0 ||
-    !Number.isFinite(cantidad) ||
-    cantidad <= 0 ||
-    !Number.isInteger(precio) ||
-    precio < 0
-  ) {
-    setError("Revisa el artículo, la cantidad y el precio.");
+  const form = new FormData(event.currentTarget);
+  const payload = Object.fromEntries(
+    ["codigo_interno", "nombre", "categoria", "unidad_medida", "stock_minimo"]
+      .map((campo) => [campo, String(form.get(campo) ?? "").trim()])
+  );
+  if (Object.values(payload).some((valor) => !valor)) {
+    setErrorArticulo("Completa todos los campos obligatorios del artículo.");
     return;
   }
+  if ((!articuloEdicion || puedeEditarPrecio) && form.has("precio_lista_vigente")) {
+    payload.precio_lista_vigente = Number(form.get("precio_lista_vigente"));
+  }
+  if (articuloEdicion) {
+    for (const campo of ["codigo_barras", "ubicacion"]) {
+      payload[campo] = String(form.get(campo) ?? "").trim();
+    }
+    for (const [campo, valor] of Object.entries(payload)) {
+      const anterior = articuloEdicion[campo];
+      if (campo === "stock_minimo" ? Number(valor) === Number(anterior) : valor === (anterior ?? "")) {
+        delete payload[campo];
+      }
+    }
+    if (!Object.keys(payload).length) {
+      setErrorArticulo("No hay cambios para guardar.");
+      return;
+    }
+  }
 
-  const payload = {
-    id_articulo: articuloId,
-    tipo_movimiento: "Ingreso",
-    cantidad: cantidad.toFixed(2),
-    precio_unitario: precio,
-    client_uuid: crypto.randomUUID()
-  };
-
-  setSavingMovement(true);
-  setError("");
+  guardandoArticulo.current = true;
+  setSaving(true);
+  setErrorArticulo("");
   setSuccess("");
 
   try {
-    await createMovimiento(payload);
+    if (articuloEdicion) await updateArticulo(articuloEdicion.id, payload);
+    else await createArticulo(payload);
 
-    setSuccess("Ingreso registrado correctamente en Cardex.");
-
-    form.reset();
-
+    setShowForm(false);
+    setArticuloEdicion(null);
+    setSuccess(articuloEdicion ? "Artículo actualizado." : "Artículo registrado correctamente.");
     await cargarArticulos();
   } catch (err) {
-    setError(getError(err));
+    setErrorArticulo(getError(err));
   } finally {
-    setSavingMovement(false);
-  }}
-
+    guardandoArticulo.current = false;
+    setSaving(false);
   }
+}
 
 async function handleIngreso(event) {
   event.preventDefault();
 
-  if (savingMovement || !canRegisterMovement) return;
+  if (movimientoEnCurso.current || !canRegisterMovement) return;
 
   const form = event.currentTarget;
   const values = new FormData(form);
@@ -241,6 +211,7 @@ async function handleIngreso(event) {
     client_uuid: crypto.randomUUID()
   };
 
+  movimientoEnCurso.current = true;
   setSavingMovement(true);
   setError("");
   setSuccess("");
@@ -255,8 +226,56 @@ async function handleIngreso(event) {
   } catch (err) {
     setError(getError(err));
   } finally {
+    movimientoEnCurso.current = false;
     setSavingMovement(false);
   }
+}
+
+async function guardarReversa(event) {
+  event.preventDefault();
+  if (!puedeReversar || !reversa || !cardexCompleto || movimientoEnCurso.current) return;
+  const motivo = String(new FormData(event.currentTarget).get("motivo") || "").trim();
+  if (motivo.length < 5) {
+    setErrorReversa("Escribe un motivo de al menos cinco caracteres.");
+    return;
+  }
+  const { movimiento, uuid } = reversa;
+  if (!window.confirm(`¿Reversar el movimiento #${movimiento.id} por ${movimiento.cantidad} unidades? Se registrará un nuevo movimiento en Cardex.`)) return;
+
+  movimientoEnCurso.current = true;
+  setGuardandoReversa(true);
+  setErrorReversa("");
+  setSuccess("");
+  try {
+    const historial = await cargarMovimientos();
+    if (!historial?.completo) {
+      setErrorReversa("No se pudo verificar el historial completo. Actualízalo antes de intentar la reversa.");
+      return;
+    }
+    const actual = historial.movimientos.find((mov) => mov.id === movimiento.id);
+    const previa = historial.movimientos.find((mov) => mov.tipo_movimiento === "Reversa" &&
+      mov.id_movimiento_original === movimiento.id && mov.client_uuid === uuid);
+    if (!previa && !movimientoReversible(actual, originalesReversados(historial.movimientos))) {
+      setErrorReversa("El movimiento ya fue reversado o dejó de estar disponible para reversa.");
+      return;
+    }
+    const registrada = previa ?? await createMovimiento(datosReversa(actual, motivo, uuid));
+    setReversa(null);
+    setSuccess(`Reversa #${registrada.id} registrada para el movimiento #${movimiento.id}.`);
+    await Promise.all([cargarArticulos(), cargarMovimientos()]);
+  } catch (err) {
+    setErrorReversa(getError(err));
+  } finally {
+    movimientoEnCurso.current = false;
+    setGuardandoReversa(false);
+  }
+}
+
+function abrirArticulo(articulo) {
+  setErrorArticulo("");
+  setSuccess("");
+  setArticuloEdicion(articulo);
+  setShowForm(true);
 }
 
   return (
@@ -280,7 +299,8 @@ async function handleIngreso(event) {
           {canCreate && (
             <button
               className="btn primary"
-              onClick={() => setShowForm(!showForm)}
+              onClick={() => showForm ? setShowForm(false) : abrirArticulo(null)}
+              disabled={saving}
             >
               {showForm ? "Cancelar" : "+ Nuevo artículo"}
             </button>
@@ -290,86 +310,109 @@ async function handleIngreso(event) {
 
       {showForm && canCreate && (
         <div className="card">
-          <h3>Registrar nuevo artículo</h3>
+          <h3 ref={tituloArticulo} tabIndex={-1}>{articuloEdicion ? `Editar artículo ${articuloEdicion.codigo_interno}` : "Registrar nuevo artículo"}</h3>
+          {errorArticulo && <p role="alert" className="error-banner">{errorArticulo}</p>}
 
-          <form onSubmit={handleCreate}>
+          <form key={articuloEdicion?.id ?? "nuevo"} onSubmit={guardarArticulo}>
             <div className="form-grid">
 
               <div className="form-field">
-                <label>Código interno</label>
+                <label htmlFor="inventario-codigo">Código interno</label>
                 <input
+                  id="inventario-codigo"
                   className="form-control"
                   name="codigo_interno"
                   placeholder="ART-TEST-001"
                   maxLength={50}
+                  defaultValue={articuloEdicion?.codigo_interno ?? ""}
                   required
                 />
               </div>
 
               <div className="form-field">
-                <label>Nombre</label>
+                <label htmlFor="inventario-nombre">Nombre</label>
                 <input
+                  id="inventario-nombre"
                   className="form-control"
                   name="nombre"
                   placeholder="Filtro secador"
                   maxLength={200}
+                  defaultValue={articuloEdicion?.nombre ?? ""}
                   required
                 />
               </div>
 
               <div className="form-field">
-                <label>Categoría</label>
+                <label htmlFor="inventario-categoria">Categoría</label>
                 <input
+                  id="inventario-categoria"
                   className="form-control"
                   name="categoria"
                   placeholder="Refrigeración"
                   maxLength={100}
+                  defaultValue={articuloEdicion?.categoria ?? ""}
                   required
                 />
               </div>
 
               <div className="form-field">
-                <label>Unidad de medida</label>
+                <label htmlFor="inventario-unidad">Unidad de medida</label>
                 <input
+                  id="inventario-unidad"
                   className="form-control"
                   name="unidad_medida"
                   placeholder="Unidad"
                   maxLength={20}
+                  defaultValue={articuloEdicion?.unidad_medida ?? ""}
                   required
                 />
               </div>
 
               <div className="form-field">
-                <label>Stock mínimo</label>
+                <label htmlFor="inventario-stock">Stock mínimo</label>
                 <input
+                  id="inventario-stock"
                   className="form-control"
                   name="stock_minimo"
                   type="number"
                   min="0"
                   step="0.01"
-                  defaultValue="5"
+                  defaultValue={articuloEdicion?.stock_minimo ?? "5"}
                   required
                 />
               </div>
 
-              <div className="form-field">
-                <label>Precio de lista (CLP)</label>
+              {(!articuloEdicion || puedeEditarPrecio) && <div className="form-field">
+                <label htmlFor="inventario-precio">Precio de lista (CLP)</label>
                 <input
+                  id="inventario-precio"
                   className="form-control"
                   name="precio_lista_vigente"
                   type="number"
                   min="0"
                   step="1"
-                  defaultValue="15000"
+                  defaultValue={articuloEdicion?.precio_lista_vigente ?? "15000"}
                   required
                 />
-              </div>
+              </div>}
+              {articuloEdicion && (
+                <>
+                  <label className="form-field">
+                    Código de barras
+                    <input className="form-control" name="codigo_barras" maxLength={100} defaultValue={articuloEdicion.codigo_barras ?? ""} />
+                  </label>
+                  <label className="form-field">
+                    Ubicación
+                    <input className="form-control" name="ubicacion" maxLength={100} defaultValue={articuloEdicion.ubicacion ?? ""} />
+                  </label>
+                </>
+              )}
             </div>
 
-            <p className="helper">
+            {!articuloEdicion && <p className="helper">
               El artículo se creará con stock 0.
               Las existencias se registran en Cardex.
-            </p>
+            </p>}
 
             <button
               className="btn primary"
@@ -378,7 +421,7 @@ async function handleIngreso(event) {
             >
               {saving
                 ? "Guardando..."
-                : "Guardar en PostgreSQL"}
+                : articuloEdicion ? "Guardar cambios" : "Guardar en PostgreSQL"}
             </button>
           </form>
         </div>
@@ -448,7 +491,7 @@ async function handleIngreso(event) {
       <button
         className="btn primary"
         type="submit"
-        disabled={savingMovement || articulos.length === 0}
+        disabled={savingMovement || guardandoReversa || articulos.length === 0}
       >
         {savingMovement
           ? "Registrando..."
@@ -465,6 +508,7 @@ async function handleIngreso(event) {
     type="button"
     className="btn ghost"
     onClick={cargarMovimientos}
+    disabled={loadingCardex || savingMovement || guardandoReversa}
   >
     Actualizar historial
   </button>
@@ -475,6 +519,30 @@ async function handleIngreso(event) {
 
   {errorCardex && (
     <p role="alert">Error: {errorCardex}</p>
+  )}
+
+  {puedeReversar && !loadingCardex && !errorCardex && !cardexCompleto && (
+    <p className="helper">Las reversas requieren verificar el historial completo de Cardex.</p>
+  )}
+  {puedeReversar && reversa && (
+    <form key={reversa.movimiento.id} onSubmit={guardarReversa}>
+      <h4>Reversar movimiento #{reversa.movimiento.id}</h4>
+      <p>{reversa.movimiento.articulo_nombre || `Artículo ${reversa.movimiento.id_articulo}`} · {reversa.movimiento.cantidad} unidades</p>
+      <label className="form-field">
+        Motivo de la reversa
+        <input className="form-control" name="motivo" minLength={5} disabled={guardandoReversa} required autoFocus />
+      </label>
+      <div className="top-actions">
+        <button type="submit" className="btn primary" disabled={guardandoReversa || savingMovement || loadingCardex || !cardexCompleto}>
+          {guardandoReversa ? "Registrando reversa…" : "Confirmar reversa"}
+        </button>
+        <button type="button" className="btn ghost" disabled={guardandoReversa} onClick={() => {
+          setReversa(null);
+          setErrorReversa("");
+        }}>Cancelar reversa</button>
+      </div>
+      {errorReversa && <p role="alert">{errorReversa}</p>}
+    </form>
   )}
 
   {!loadingCardex && !errorCardex && (
@@ -488,6 +556,7 @@ async function handleIngreso(event) {
             <th>Cantidad</th>
             <th>Usuario</th>
             <th>Precio unitario</th>
+            {puedeReversar && <th>Acciones</th>}
           </tr>
         </thead>
 
@@ -507,7 +576,7 @@ async function handleIngreso(event) {
                   `Artículo ${mov.id_articulo}`}
               </td>
 
-              <td>{mov.tipo_movimiento}</td>
+              <td>{mov.tipo_movimiento}{mov.tipo_movimiento === "Reversa" && ` de #${mov.id_movimiento_original}`}</td>
 
               <td>{mov.cantidad}</td>
 
@@ -518,6 +587,17 @@ async function handleIngreso(event) {
               <td>
                 {money(mov.precio_unitario)}
               </td>
+              {puedeReversar && (
+                <td>
+                  {reversados.has(mov.id) && "Ya reversado"}
+                  {cardexCompleto && movimientoReversible(mov, reversados) && (
+                    <button type="button" className="btn ghost tiny" disabled={savingMovement || guardandoReversa || !!reversa} onClick={() => {
+                      setErrorReversa("");
+                      setReversa({ movimiento: mov, uuid: crypto.randomUUID() });
+                    }}>Reversar</button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -560,6 +640,7 @@ async function handleIngreso(event) {
                   <th>Stock</th>
                   <th>Stock mínimo</th>
                   <th>Precio</th>
+                  {canCreate && <th>Acciones</th>}
                 </tr>
               </thead>
 
@@ -576,6 +657,13 @@ async function handleIngreso(event) {
                         articulo.precio_lista_vigente
                       )}
                     </td>
+                    {canCreate && (
+                      <td>
+                        <button type="button" className="btn ghost tiny" disabled={saving} onClick={() => abrirArticulo(articulo)}>
+                          Editar artículo
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

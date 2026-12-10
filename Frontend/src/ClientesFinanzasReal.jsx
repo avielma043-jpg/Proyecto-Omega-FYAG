@@ -4,6 +4,7 @@ import { puedeAprobarPresupuestos, rolDesdeSesion } from "./access.js";
 import { useAuthStore } from "./stores/useAuthStore.js";
 import { impedimentoAprobacion, presupuestoConAprobacion } from "./presupuestos.js";
 import FinanzasCobrosReal from "./FinanzasCobrosReal";
+import ContactosEntidad from "./ContactosEntidad.jsx";
 import CotizadorInteligente from "./components/obras/CotizadorInteligente";
 import { apiClient } from "./services/apiClient";
 import { Tag } from "./ui";
@@ -61,6 +62,7 @@ export default function ClientesFinanzasReal() {
     ? tab
     : (obraInicial === null ? "presupuestos" : "cobros");
   const [buscarCliente, setBuscarCliente] = useState("");
+  const [clienteContactos, setClienteContactos] = useState(null);
   const [buscarPresupuesto, setBuscarPresupuesto] = useState("");
   const [filtrarEstado, setFiltrarEstado] = useState("Todos");
   const [clientes, setClientes] = useState(null);
@@ -493,6 +495,7 @@ export default function ClientesFinanzasReal() {
                       <th>RUT</th>
                       <th>Razón social</th>
                       <th>Giro</th>
+                      <th>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -502,6 +505,11 @@ export default function ClientesFinanzasReal() {
                         <td>{c.rut}</td>
                         <td>{c.razon_social}</td>
                         <td>{c.giro}</td>
+                        <td>
+                          <button type="button" className="btn ghost tiny" onClick={() => setClienteContactos(c)}>
+                            Contactos
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -515,6 +523,15 @@ export default function ClientesFinanzasReal() {
               <p className="helper">No se encontraron clientes con ese criterio.</p>
             )}
           </div>
+          {clienteContactos && (
+            <ContactosEntidad
+              key={clienteContactos.id}
+              tipo="cliente"
+              entidad={clienteContactos}
+              editable={["Administrador General", "Administración / Finanzas", "Supervisor de Obras"].includes(rol)}
+              cerrar={() => setClienteContactos(null)}
+            />
+          )}
         </section>
       )}
 
