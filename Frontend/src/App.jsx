@@ -23,6 +23,7 @@ const invalidRoleMessage = 'Tu cuenta no tiene un perfil válido. Contacta al ad
 export default function App() {
   const [demo, setDemo] = useState(seed);
   const auth = useAuthStore((state) => state.session);
+  const sessionNotice = useAuthStore((state) => state.sessionNotice);
   const role = rolDesdeSesion(auth);
   const saveSession = useAuthStore((state) => state.saveSession);
   const clearSession = useAuthStore((state) => state.clearSession);
@@ -54,7 +55,7 @@ export default function App() {
     setLoginError("");
     setLoginBusy(true);
     try {
-      if (auth && !role) clearSession();
+      if (sessionNotice || (auth && !role)) clearSession();
       const data = await login(username, password);
       if (!data?.access || !data?.refresh) {
         throw new Error("El backend no devolvió los datos necesarios.");
@@ -98,17 +99,13 @@ export default function App() {
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  const logout = useCallback(
-    (message) => {
-      usersRequest.current = null;
-      clearSession();
-      setDemo(seed());
-      setApiState(defaultUsersState);
-      navigate("/login", { replace: true });
-      if (message) notify(message, true);
-    },
-    [clearSession, navigate, notify]
-  );
+  const logout = useCallback(() => {
+    usersRequest.current = null;
+    clearSession();
+    setDemo(seed());
+    setApiState(defaultUsersState);
+    navigate("/login", { replace: true });
+  }, [clearSession, navigate]);
 
   function go(id) {
     if (can(id)) {
@@ -144,10 +141,6 @@ export default function App() {
       });
     } catch (err) {
       if (usersRequest.current !== request) return;
-      if (/sesión ha vencido/i.test(err.message)) {
-        logout('La sesión caducó. Vuelve a iniciar sesión.');
-        return;
-      }
       setApiState({
         ...defaultUsersState,
         status: 'error',
@@ -156,7 +149,7 @@ export default function App() {
     } finally {
       if (usersRequest.current === request) usersRequest.current = null;
     }
-  }, [logout]);
+  }, []);
 
   useEffect(() => {
     if (nav === 'security' && puedeAccederModulo(role, 'security') && apiState.status === 'idle') {
@@ -518,7 +511,7 @@ export default function App() {
   }
 
   if (!role) {
-    const mensaje = loginError || (auth ? invalidRoleMessage : '');
+    const mensaje = loginError || sessionNotice || (auth ? invalidRoleMessage : '');
     return (
       <>
         <div className="login-screen">
@@ -762,7 +755,6 @@ export default function App() {
                   error={apiState.error}
                   refreshUsers={refreshUsers}
                   toast={notify}
-                  expireSession={() => logout("La sesión caducó.")}
                 />
               ) : (
                 <>

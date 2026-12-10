@@ -1,124 +1,121 @@
-
 import axios from "axios";
 import { useAuthStore } from "../stores/useAuthStore.js";
+
+const authEndpoint = /(?:^|\/)core\/auth\/(?:login|refresh)\/?(?:[?#]|$)/;
+const expiredMessage = "La sesión ha vencido. Inicia sesión nuevamente.";
+const changedMessage = "La sesión cambió antes de completar la solicitud. Vuelve a intentarlo.";
+// Una renovación conserva la identidad de la sesión, un nuevo inicio de sesión la reemplaza.
+const sessionIds = new WeakMap();
+let pendingRefresh = null;
+
+export class SessionError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "SessionError";
+    this.code = code;
+  }
+}
+
+function sessionId(session) {
+  if (!session) return null;
+  if (!sessionIds.has(session)) sessionIds.set(session, Symbol());
+  return sessionIds.get(session);
+}
+
+function expiredSession() {
+  useAuthStore.getState().clearSession(expiredMessage);
+  return new SessionError("SESSION_EXPIRED", expiredMessage);
+}
+
+async function refreshSession(session) {
+  let data;
+  try {
+    ({ data } = await axios.post(
+      "/api/core/auth/refresh/",
+      { refresh: session.refresh },
+      { timeout: 15000 }
+    ));
+  } catch (error) {
+    if (useAuthStore.getState().session !== session) {
+      throw new SessionError("SESSION_CHANGED", changedMessage);
+    }
+    const status = error?.response?.status;
+    if (status === 401 || (status === 400 && error.response.data?.code === "token_not_valid")) {
+      throw expiredSession();
+    }
+    if (status === 403) {
+      throw new SessionError("SESSION_FORBIDDEN", "El servidor denegó la renovación de tu sesión.");
+    }
+    if (!error?.response) {
+      throw new SessionError("SESSION_NETWORK", "No se pudo conectar para renovar tu sesión. Revisa tu conexión y vuelve a intentarlo.");
+    }
+    throw new SessionError("SESSION_UNAVAILABLE", "No se pudo renovar tu sesión en este momento. Vuelve a intentarlo.");
+  }
+
+  const store = useAuthStore.getState();
+  if (store.session !== session) throw new SessionError("SESSION_CHANGED", changedMessage);
+  if (typeof data?.access !== "string" || !data.access.trim() ||
+      (data.refresh != null && (typeof data.refresh !== "string" || !data.refresh.trim()))) {
+    throw new SessionError("SESSION_UNAVAILABLE", "El servidor devolvió una respuesta incompleta al renovar tu sesión. Vuelve a intentarlo.");
+  }
+
+  store.saveSession({ ...session, access: data.access, refresh: data.refresh ?? session.refresh });
+  sessionIds.set(useAuthStore.getState().session, sessionId(session));
+}
+
+function renewOnce(session) {
+  if (pendingRefresh?.session === session) return pendingRefresh.promise;
+  const request = {
+    session,
+    promise: refreshSession(session).finally(() => {
+      if (pendingRefresh === request) pendingRefresh = null;
+    }),
+  };
+  pendingRefresh = request;
+  return request.promise;
+}
 
 export const apiClient = axios.create({
   baseURL: "/api/",
   timeout: 15000,
-  headers: {
-    Accept: "application/json",
-  },
+  headers: { Accept: "application/json" },
 });
 
-// Controla que varias peticiones compartan una sola renovación.
-let refreshPromise = null;
-
-// 1. Adjuntar JWT a las solicitudes protegidas.
 apiClient.interceptors.request.use((config) => {
+  if (authEndpoint.test(config.url ?? "")) return config;
+
   const session = useAuthStore.getState().session;
-
-  if (session?.access) {
-    config.headers.set(
-      "Authorization",
-      `Bearer ${session.access}`
-    );
+  const id = sessionId(session);
+  if (config._retry && config._sessionId !== id) {
+    throw new SessionError("SESSION_CHANGED", changedMessage);
   }
-
+  config._sessionId = id;
+  if (session?.access) config.headers.set("Authorization", `Bearer ${session.access}`);
   return config;
 });
 
-// 2. Detectar cuando el token de acceso ha vencido.
-apiClient.interceptors.response.use(
-  (response) => response,
-
-  async (error) => {
-    const original = error.config;
-    const url = String(original?.url ?? "");
-
-    // No reintentar errores diferentes de 401,
-    // peticiones ya reintentadas ni el login.
-    if (
-      error.response?.status !== 401 ||
-      !original ||
-      original._retry ||
-      url.includes("core/auth/login/") ||
-      url.includes("core/auth/refresh/")
-    ) {
-      return Promise.reject(error);
-    }
-
-    const session = useAuthStore.getState().session;
-
-    if (!session?.refresh) {
-      return Promise.reject(error);
-    }
-
-    original._retry = true;
-
-    // Solo una renovación aunque fallen varias peticiones.
-    if (!refreshPromise) {
-      const usedRefresh = session.refresh;
-
-      refreshPromise = axios
-        .post(
-          "/api/core/auth/refresh/",
-          { refresh: usedRefresh },
-          { timeout: 15000 }
-        )
-        .then(({ data }) => {
-          if (!data?.access) {
-            throw new Error("Respuesta de renovación inválida.");
-          }
-
-          const current = useAuthStore.getState().session;
-
-          // No restaurar una sesión cerrada o reemplazada.
-          if (!current || current.refresh !== usedRefresh) {
-            throw new Error("La sesión ya no está activa.");
-          }
-
-          const updated = {
-            ...current,
-            access: data.access,
-            refresh: data.refresh || current.refresh,
-          };
-
-          useAuthStore.getState().saveSession(updated);
-
-          return updated.access;
-        })
-        .catch(() => {
-          const current = useAuthStore.getState().session;
-
-          if (current?.refresh === usedRefresh) {
-            useAuthStore.getState().clearSession();
-          }
-
-          throw new Error(
-            "La sesión ha vencido. Inicia sesión nuevamente."
-          );
-        })
-        .finally(() => {
-          refreshPromise = null;
-        });
-    }
-
-    try {
-      const newAccess = await refreshPromise;
-
-      // Reenviar la solicitud original con el token nuevo.
-      original.headers = axios.AxiosHeaders.from(
-        original.headers
-      );
-
-      original.headers.set(
-        "Authorization",
-        `Bearer ${newAccess}`
-      );
-
-      return apiClient(original);
-    } catch (refreshError) {
-      return Promise.reject(refreshError);
-    }
+apiClient.interceptors.response.use(undefined, async (error) => {
+  const original = error.config;
+  const status = error.response?.status;
+  if (status === 403) {
+    error.message = "Tu perfil no tiene permiso para realizar esta operación.";
   }
-);
+  if (status !== 401 || !original || authEndpoint.test(original.url ?? "")) throw error;
+
+  const session = useAuthStore.getState().session;
+  if (original._sessionId !== sessionId(session)) {
+    throw new SessionError("SESSION_CHANGED", changedMessage);
+  }
+  if (!session) throw new SessionError("SESSION_REQUIRED", "Inicia sesión para continuar.");
+  if (original._retry) {
+    throw new SessionError("SESSION_UNAUTHORIZED", "No se pudo validar tu sesión para esta operación. Vuelve a intentarlo.");
+  }
+
+  // Una respuesta tardía puede llegar cuando otra petición ya renovó el token.
+  if (original.headers.get("Authorization") === `Bearer ${session.access}`) {
+    if (!session.refresh) throw expiredSession();
+    await renewOnce(session);
+  }
+  original._retry = true;
+  return apiClient(original);
+});

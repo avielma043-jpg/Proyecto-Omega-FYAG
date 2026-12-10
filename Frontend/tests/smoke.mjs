@@ -119,3 +119,5 @@ try {
   apiClient.defaults.adapter = originalAdapter;
   useAuthStore.setState({ session: originalSession });
 }
+
+await import('./session-alerts.mjs');

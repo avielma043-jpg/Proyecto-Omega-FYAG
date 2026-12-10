@@ -37,11 +37,12 @@ function loadInitialSession() {
 
 export const useAuthStore = create((set) => ({
   session: loadInitialSession(),
+  sessionNotice: "",
 
   saveSession: (session) => {
     if (!session) {
       localStorage.removeItem(STORAGE_KEY);
-      set({ session: null });
+      set({ session: null, sessionNotice: "" });
       return;
     }
     const enriched = {
@@ -49,11 +50,11 @@ export const useAuthStore = create((set) => ({
       claims: decodeJwtPayload(session.access) || session.claims || null,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(enriched));
-    set({ session: enriched });
+    set({ session: enriched, sessionNotice: "" });
   },
 
-  clearSession: () => {
+  clearSession: (sessionNotice = "") => {
     localStorage.removeItem(STORAGE_KEY);
-    set({ session: null });
+    set({ session: null, sessionNotice });
   },
 }));

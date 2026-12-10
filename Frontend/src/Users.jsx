@@ -5,7 +5,7 @@ import './usuarios-simples.css';
 import { createUser, editUser } from './api';
 import { puedeEditarUsuario, rolesAsignables } from './access.js';
 
-export default function Users({ role, users, roles, loading, error, refreshUsers, toast, expireSession }) {
+export default function Users({ role, users, roles, loading, error, refreshUsers, toast }) {
   const [search,setSearch]=useState('');
   const [selected,setSelected]=useState(null);
   const [saving,setSaving]=useState(false);
@@ -54,7 +54,6 @@ export default function Users({ role, users, roles, loading, error, refreshUsers
       await refreshUsers();
     } catch (err) {
       setSubmitError(err.message);
-      if(/sesión ha vencido/i.test(err.message))expireSession();
     } finally {setSaving(false);}
   }
   return <>

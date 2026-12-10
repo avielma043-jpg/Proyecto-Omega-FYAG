@@ -1,4 +1,4 @@
-import { apiClient } from "./services/apiClient.js";
+import { apiClient, SessionError } from "./services/apiClient.js";
 
 export const errorMessage = (data, status) => {
   if (Array.isArray(data?.errores) && data.errores.length > 0) {
@@ -15,7 +15,7 @@ export const errorMessage = (data, status) => {
 };
 
 export function normalizeAxiosError(error) {
-  if (error?.message === "La sesión ha vencido. Inicia sesión nuevamente.") {
+  if (error instanceof SessionError) {
     return error;
   }
   if (error?.response?.status === 403) {
@@ -24,7 +24,7 @@ export function normalizeAxiosError(error) {
   if (error?.response) {
     return new Error(errorMessage(error.response.data, error.response.status));
   }
-  return new Error("No fue posible conectar con Django.");
+  return new Error("No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.");
 }
 
 async function requestWithAxios(method, endpoint, payload) {
@@ -48,10 +48,16 @@ export const login = async (username, password) => {
     });
     return response.data;
   } catch (error) {
+    if (error.response?.status === 401) {
+      throw new Error("El usuario o la contraseña son incorrectos, o la cuenta está inactiva.");
+    }
+    if (error.response?.status === 403) {
+      throw new Error("El servidor denegó el inicio de sesión.");
+    }
     if (error.response) {
       throw new Error(errorMessage(error.response.data, error.response.status));
     }
-    throw new Error("No se pudo conectar con Django. Comprueba que el backend esté funcionando.");
+    throw normalizeAxiosError(error);
   }
 };
 
