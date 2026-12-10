@@ -675,7 +675,7 @@ export default function App() {
     ),
 
     reports: auth ? <ReportesReal /> : <Reports demo={demo} />,
-    solicitudes: puedeSolicitudes ? <SolicitudesReal /> : null,
+    solicitudes: can("solicitudes") ? <SolicitudesReal /> : null,
   };
 
   return (
