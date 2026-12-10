@@ -18,6 +18,9 @@ export function normalizeAxiosError(error) {
   if (error?.message === "La sesión ha vencido. Inicia sesión nuevamente.") {
     return error;
   }
+  if (error?.response?.status === 403) {
+    return new Error("Tu perfil no tiene permiso para realizar esta operación.");
+  }
   if (error?.response) {
     return new Error(errorMessage(error.response.data, error.response.status));
   }

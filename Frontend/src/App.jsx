@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ACCESS, LINKS, ROLES, NORMALIZE_ROLE, seed, money, dateNow, nextId } from './data';
+import { ACCESS, LINKS, ROLES, seed, money, dateNow, nextId } from './data';
+import { puedeAccederModulo, rolDesdeSesion } from './access.js';
 import { Brand, PageHeading, DemoNotice, Stat } from './ui';
 import { Dashboard, Inventory, Purchases, Works, Finance, Reports } from './Pages';
 import Users from './Users';
@@ -16,26 +17,15 @@ import ReportesReal from "./ReportesReal";
 import SolicitudesReal from "./SolicitudesReal";
 import "./omega-experiencia-unificada.css";
 
-const defaultUsersState = { users: [], roles: [], loading: false, loaded: false, error: '' };
-
-function rolDesdeSesion(session) {
-  const raw = session?.nombre_rol || session?.claims?.nombre_rol;
-  return raw ? (NORMALIZE_ROLE[raw] || "Consulta") : "Administrador General";
-}
+const defaultUsersState = { users: [], roles: [], status: 'idle', error: '' };
+const invalidRoleMessage = 'Tu cuenta no tiene un perfil válido. Contacta al administrador.';
 
 export default function App() {
   const [demo, setDemo] = useState(seed);
   const auth = useAuthStore((state) => state.session);
+  const role = rolDesdeSesion(auth);
   const saveSession = useAuthStore((state) => state.saveSession);
   const clearSession = useAuthStore((state) => state.clearSession);
-
-  function changeAuth(nextSession) {
-    if (nextSession) {
-      saveSession(nextSession);
-    } else {
-      clearSession();
-    }
-  }
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -44,23 +34,12 @@ export default function App() {
   const nav = currentPage;
   const mode = currentPage === "tech" ? "tech" : "erp";
 
-  const [logged, setLogged] = useState(() => Boolean(auth));
-  const [role, setRole] = useState(() => rolDesdeSesion(auth));
   const [toastData, setToast] = useState(null);
   const toastTimer = useRef(null);
   const [apiState, setApiState] = useState(defaultUsersState);
+  const usersRequest = useRef(null);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
-
-  useEffect(() => {
-    if (!auth) {
-      setLogged(false);
-      setRole("Administrador General");
-    } else {
-      setLogged(true);
-      setRole(rolDesdeSesion(auth));
-    }
-  }, [auth]);
 
   async function realLogin(event) {
     event.preventDefault();
@@ -75,29 +54,31 @@ export default function App() {
     setLoginError("");
     setLoginBusy(true);
     try {
+      if (auth && !role) clearSession();
       const data = await login(username, password);
-      const nombreRol = data?.nombre_rol || data?.claims?.nombre_rol;
-      if (!data?.access || !data?.refresh || !nombreRol) {
+      if (!data?.access || !data?.refresh) {
         throw new Error("El backend no devolvió los datos necesarios.");
       }
+      const mapped = rolDesdeSesion(data);
+      if (!mapped) throw new Error(invalidRoleMessage);
       const session = {
         access: data.access,
         refresh: data.refresh,
         id_usuario: data.id_usuario,
         id_rol: data.id_rol,
         rut: data.rut,
-        nombre_rol: nombreRol,
+        nombre_rol: data.nombre_rol ?? data.claims?.nombre_rol,
         username,
         real: true,
       };
-      changeAuth(session);
-      setLogged(true);
-
-      const mapped = NORMALIZE_ROLE[nombreRol] || "Consulta";
-      setRole(mapped);
-      navigate(mapped === "Técnico en Terreno" ? "/tech" : "/dashboard", { replace: true });
-
+      usersRequest.current = null;
       setApiState(defaultUsersState);
+      saveSession(session);
+      if (!rolDesdeSesion(useAuthStore.getState().session)) {
+        clearSession();
+        throw new Error(invalidRoleMessage);
+      }
+      navigate(mapped === "Técnico en Terreno" ? "/tech" : "/dashboard", { replace: true });
       notify("Sesión iniciada correctamente.");
     } catch (error) {
       setLoginError(error.message);
@@ -106,9 +87,7 @@ export default function App() {
     }
   }
 
-  const puedeSolicitudes =
-    !!auth && ['Administrador General', 'Administración / Finanzas', 'Supervisor de Obras'].includes(role);
-  const can = (id) => (id === 'solicitudes' ? puedeSolicitudes : (ACCESS[role] || []).includes(id));
+  const can = (id) => puedeAccederModulo(role, id);
   const canInventory = ['Administrador General', 'Bodega / Logística'].includes(role);
   const canWorks = ['Administrador General', 'Supervisor de Obras'].includes(role);
 
@@ -121,10 +100,9 @@ export default function App() {
 
   const logout = useCallback(
     (message) => {
+      usersRequest.current = null;
       clearSession();
-      setLogged(false);
       setDemo(seed());
-      setRole("Administrador General");
       setApiState(defaultUsersState);
       navigate("/login", { replace: true });
       if (message) notify(message, true);
@@ -141,40 +119,50 @@ export default function App() {
   }
 
   const refreshUsers = useCallback(async () => {
-    if (
-      !useAuthStore.getState().session ||
-      !['Administrador General', 'Administración / Finanzas'].includes(role)
-    ) {
-      return;
-    }
-    setApiState((x) => ({ ...x, loading: true, error: '' }));
+    const session = useAuthStore.getState().session;
+    if (!puedeAccederModulo(rolDesdeSesion(session), 'security') || usersRequest.current) return;
+
+    const request = { usuario: session.id_usuario };
+    usersRequest.current = request;
+    setApiState((state) => ({ ...state, status: 'loading', error: '' }));
     try {
       const [users, roles] = await Promise.all([getUsers(), getRoles()]);
+      const current = useAuthStore.getState().session;
+      if (
+        usersRequest.current !== request || current?.id_usuario !== request.usuario ||
+        !puedeAccederModulo(rolDesdeSesion(current), 'security')
+      ) return;
+      if (![users, roles].every((list) => Array.isArray(list) || Array.isArray(list?.results))) {
+        throw new Error('El servidor devolvió un formato inesperado.');
+      }
+
       setApiState({
         users: listResult(users),
         roles: listResult(roles),
-        loaded: true,
-        loading: false,
+        status: 'ready',
         error: '',
       });
     } catch (err) {
-      setApiState((x) => ({ ...x, loading: false, error: err.message }));
-      if (/sesión ha vencido/i.test(err.message)) logout('La sesión caducó.');
+      if (usersRequest.current !== request) return;
+      if (/sesión ha vencido/i.test(err.message)) {
+        logout('La sesión caducó. Vuelve a iniciar sesión.');
+        return;
+      }
+      setApiState({
+        ...defaultUsersState,
+        status: 'error',
+        error: `No se pudieron cargar los usuarios y roles. ${err.message}`,
+      });
+    } finally {
+      if (usersRequest.current === request) usersRequest.current = null;
     }
-  }, [role, logout]);
+  }, [logout]);
 
   useEffect(() => {
-    if (
-      logged &&
-      auth &&
-      nav === 'security' &&
-      ['Administrador General', 'Administración / Finanzas'].includes(role) &&
-      !apiState.loaded &&
-      !apiState.loading
-    ) {
+    if (nav === 'security' && puedeAccederModulo(role, 'security') && apiState.status === 'idle') {
       refreshUsers();
     }
-  }, [logged, auth, nav, role, apiState.loaded, apiState.loading, refreshUsers]);
+  }, [nav, role, apiState.status, refreshUsers]);
 
   function appendLog(d, msg) {
     d.activities.unshift({ msg, date: dateNow() });
@@ -516,40 +504,21 @@ export default function App() {
   }
   const techActions = { saveDescription, saveHours, addTechItem, addPhoto, saveSignature, submitService };
 
-  // Si no inició sesión, solo puede ver el login.
-  // OMEGA_LOGIN_SOLO_AUTENTICADO
-  if ((!logged || !auth) && currentPage !== "login") {
+  if (!role && currentPage !== "login") {
     return <Navigate to="/login" replace />;
   }
 
-  // Si inició sesión y vuelve al login,
-  // enviamos al usuario a su pantalla principal.
-  if (logged && auth && (currentPage === "login" || currentPage === "")) {
-    return (
-      <Navigate
-        to={role === "Técnico en Terreno" ? "/tech" : "/dashboard"}
-        replace
-      />
-    );
+  const home = role === "Técnico en Terreno" ? "/tech" : "/dashboard";
+  if (role && (currentPage === "login" || currentPage === "")) {
+    return <Navigate to={home} replace />;
   }
 
-  // Comprobamos que el rol tenga acceso
-  // al módulo solicitado.
-  if (
-    logged &&
-    auth &&
-    currentPage !== "tech" &&
-    !(currentPage === "solicitudes" ? puedeSolicitudes : (ACCESS[role] || []).includes(currentPage))
-  ) {
-    return (
-      <Navigate
-        to={role === "Técnico en Terreno" ? "/tech" : "/dashboard"}
-        replace
-      />
-    );
+  if (role && !can(currentPage)) {
+    return <Navigate to={home} replace state={{ accesoDenegado: true }} />;
   }
 
-  if (!logged || !auth) {
+  if (!role) {
+    const mensaje = loginError || (auth ? invalidRoleMessage : '');
     return (
       <>
         <div className="login-screen">
@@ -605,9 +574,9 @@ export default function App() {
                     required
                   />
                 </div>
-                {loginError && (
+                {mensaje && (
                   <div className="error-banner" role="alert">
-                    {loginError}
+                    {mensaje}
                   </div>
                 )}
                 <button className="btn primary full" disabled={loginBusy}>
@@ -632,9 +601,14 @@ export default function App() {
     );
   }
 
+  const avisoPermisos = location.state?.accesoDenegado && (
+    <div className="error-banner" role="alert">Tu perfil no tiene acceso a esa sección.</div>
+  );
+
   if (mode === "tech") {
     return (
       <>
+        {avisoPermisos}
         <Technician
           demo={demo}
           actions={techActions}
@@ -731,7 +705,7 @@ export default function App() {
                 <span className="nav-label">{l.label}</span>
               </button>
             ))}
-            {puedeSolicitudes && (
+            {can('solicitudes') && (
               <button
                 className={`nav-item ${nav === "solicitudes" ? "active" : ""}`}
                 onClick={() => go("solicitudes")}
@@ -777,16 +751,16 @@ export default function App() {
           </header>
 
           <main className="content" key={nav}>
+            {avisoPermisos}
             {nav === "security" ? (
               auth ? (
                 <Users
-                  auth={auth}
+                  role={role}
                   users={apiState.users}
                   roles={apiState.roles}
-                  loading={apiState.loading}
+                  loading={apiState.status === 'idle' || apiState.status === 'loading'}
                   error={apiState.error}
                   refreshUsers={refreshUsers}
-                  changeAuth={changeAuth}
                   toast={notify}
                   expireSession={() => logout("La sesión caducó.")}
                 />

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { ACCESS, ROLES, NORMALIZE_ROLE, money, seed, nextId, costWork } from '../src/data.js';
-import { login, getRoles, getUsers, createUser, editUser, listResult } from '../src/api.js';
+import { login, getRoles, getUsers, createUser, editUser, listResult, normalizeAxiosError } from '../src/api.js';
 import { apiClient } from '../src/services/apiClient.js';
 import { useAuthStore } from '../src/stores/useAuthStore.js';
+import { puedeAccederModulo, puedeEditarUsuario, rolDesdeSesion, rolesAsignables } from '../src/access.js';
 
 const demo = seed();
 assert.equal(demo.items.length, 8);
@@ -16,6 +17,46 @@ assert.equal(ROLES.length,6);
 assert.equal(NORMALIZE_ROLE.Técnico,'Técnico en Terreno');
 assert.equal(ACCESS.Consulta.includes('inventory'),false);
 assert.equal(10000 * 0.9 * 0.95 * 0.98,8379); // JS exact in this instance
+
+const catalogoRoles = Object.keys(NORMALIZE_ROLE).map((nombre_rol, index) => ({
+  id_rol: index + 1,
+  nombre_rol,
+}));
+const adminGeneral = rolDesdeSesion({ nombre_rol: 'Administrador General' });
+const administracion = rolDesdeSesion({ claims: { nombre_rol: 'Administración' } });
+const tecnico = rolDesdeSesion({ nombre_rol: 'Técnico' });
+assert.deepEqual(catalogoRoles.map(rolDesdeSesion), ROLES);
+for (const sesion of [null, {}, { nombre_rol: '' }, { nombre_rol: 'Administrador TI' },
+  { nombre_rol: '__proto__' }, { nombre_rol: 'constructor' }, { nombre_rol: 1 },
+  { nombre_rol: 'Administrador General', claims: { nombre_rol: null } },
+  { nombre_rol: 'Administrador General', claims: { nombre_rol: 'Consulta' } }]) {
+  const rol = rolDesdeSesion(sesion);
+  assert.equal(rol, null);
+  for (const modulo of ['dashboard', 'security', 'solicitudes', 'tech']) {
+    assert.equal(puedeAccederModulo(rol, modulo), false);
+  }
+}
+assert.equal(puedeAccederModulo(adminGeneral, 'security'), true);
+assert.equal(puedeAccederModulo(administracion, 'security'), true);
+assert.equal(puedeAccederModulo(tecnico, 'security'), false);
+assert.equal(puedeAccederModulo(tecnico, 'tech'), true);
+assert.equal(puedeAccederModulo('Consulta', 'reports'), true);
+assert.equal(puedeAccederModulo('Consulta', 'solicitudes'), false);
+assert.equal(puedeAccederModulo('Supervisor de Obras', 'solicitudes'), true);
+
+const catalogoConDesconocido = [...catalogoRoles, { id_rol: 7, nombre_rol: 'Administrador TI' }];
+assert.deepEqual(rolesAsignables(adminGeneral, catalogoConDesconocido), catalogoRoles);
+assert.deepEqual(rolesAsignables(administracion, catalogoConDesconocido), catalogoRoles.slice(1));
+assert.deepEqual(rolesAsignables(tecnico, catalogoRoles), []);
+const cuentaAdmin = { rol: 1, nombre_rol: 'Administrador General' };
+const cuentaTecnica = { rol: 5, nombre_rol: 'Técnico' };
+assert.equal(puedeEditarUsuario(adminGeneral, cuentaAdmin, catalogoRoles), true);
+assert.equal(puedeEditarUsuario(administracion, cuentaAdmin, catalogoRoles), false);
+assert.equal(puedeEditarUsuario(administracion, cuentaTecnica, catalogoRoles), true);
+assert.equal(puedeEditarUsuario(administracion, { ...cuentaTecnica, rol: 1 }, catalogoRoles), false);
+assert.equal(puedeEditarUsuario(administracion, { rol: 5 }, catalogoRoles), false);
+assert.equal(puedeEditarUsuario(tecnico, cuentaTecnica, catalogoRoles), false);
+assert.match(normalizeAxiosError({ response: { status: 403 } }).message, /no tiene permiso/);
 
 const originalAdapter = apiClient.defaults.adapter;
 const originalSession = useAuthStore.getState().session;
@@ -73,7 +114,7 @@ try {
     assert.equal(authorization, 'Bearer synthetic-access-token');
   }
 
-  console.log('OK: datos sinteticos, contratos HTTP y JWT fuera de las URLs');
+  console.log('OK: permisos, roles y contratos HTTP con datos sintéticos');
 } finally {
   apiClient.defaults.adapter = originalAdapter;
   useAuthStore.setState({ session: originalSession });
