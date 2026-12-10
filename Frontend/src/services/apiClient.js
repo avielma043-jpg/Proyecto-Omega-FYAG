@@ -1,6 +1,6 @@
 
 import axios from "axios";
-import { useAuthStore } from "../stores/useAuthStore";
+import { useAuthStore } from "../stores/useAuthStore.js";
 
 export const apiClient = axios.create({
   baseURL: "/api/",

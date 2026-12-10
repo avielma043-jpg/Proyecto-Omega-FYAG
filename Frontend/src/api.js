@@ -1,4 +1,4 @@
-import { apiClient } from "./services/apiClient";
+import { apiClient } from "./services/apiClient.js";
 
 export const errorMessage = (data, status) => {
   if (Array.isArray(data?.errores) && data.errores.length > 0) {
@@ -24,13 +24,12 @@ export function normalizeAxiosError(error) {
   return new Error("No fue posible conectar con Django.");
 }
 
-async function requestWithAxios(method, endpoint, payload, config = {}) {
+async function requestWithAxios(method, endpoint, payload) {
   try {
     const response = await apiClient.request({
       method,
       url: endpoint,
       ...(payload !== undefined ? { data: payload } : {}),
-      ...config,
     });
     return response.data;
   } catch (error) {
@@ -53,8 +52,8 @@ export const login = async (username, password) => {
   }
 };
 
-export const getUsers = (params) =>
-  requestWithAxios("GET", "core/usuarios/", undefined, { params });
+export const getUsers = () =>
+  requestWithAxios("GET", "core/usuarios/");
 
 export const getRoles = () =>
   requestWithAxios("GET", "core/roles/");

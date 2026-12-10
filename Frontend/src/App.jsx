@@ -149,11 +149,7 @@ export default function App() {
     }
     setApiState((x) => ({ ...x, loading: true, error: '' }));
     try {
-      const current = useAuthStore.getState().session;
-      const [users, roles] = await Promise.all([
-        getUsers(current, changeAuth),
-        getRoles(current, changeAuth),
-      ]);
+      const [users, roles] = await Promise.all([getUsers(), getRoles()]);
       setApiState({
         users: listResult(users),
         roles: listResult(roles),
