@@ -1,5 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { puedeGestionarPagos, rolDesdeSesion } from '../../access.js';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useCuentaPago } from '../../useCuentaPago.js';
+import { mensajePago } from '../../services/contratoPagos.js';
 import {
   getPagosDocumentoCompra,
   registrarPagoCompra,
@@ -12,35 +15,37 @@ const clp = (n) =>
     style: 'currency',
     currency: 'CLP',
     maximumFractionDigits: 0,
-  }).format(Number(n || 0));
+  }).format(n);
 
 const hoy = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-function mensaje(err) {
-  const data = err.response?.data;
-  if (typeof data === 'string') return data;
-  if (data && typeof data === 'object') {
-    return Object.entries(data)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
-      .join(' | ');
-  }
-  return err.message || 'No fue posible completar la operación.';
-}
+const pagoInicial = () => ({
+  tipo_pago: 'ABONO',
+  monto: '',
+  fecha_pago: hoy(),
+  medio_pago: 'TRANSFERENCIA',
+  referencia_comprobante: '',
+});
 
-export default function PagosComprasPanel({ documentos = [] }) {
+export default function PagosComprasPanel({ documentos, cargandoDocumentos, errorDocumentos, recargarDocumentos }) {
   const sesion = useAuthStore((state) => state.session);
-  const rolActual = sesion?.nombre_rol || sesion?.claims?.nombre_rol;
-  const puedeGestionar = ['Administrador General', 'Administración'].includes(rolActual);
+  const puedeGestionar = puedeGestionarPagos(rolDesdeSesion(sesion));
 
   const opciones = useMemo(
     () => documentos.filter((d) => ['Factura', 'Boleta'].includes(d.tipo_documento)),
     [documentos]
   );
 
-  const [id, setId] = useState('');
+  const [idPreferido, setIdPreferido] = useState('');
+  const documento = opciones.find((d) => String(d.id) === idPreferido) ?? opciones[0];
+  const id = documento ? String(documento.id) : null;
+  const detalle = useCuentaPago(id, getPagosDocumentoCompra);
+  const { cuenta: resumen, guardando } = detalle;
+  const cargando = detalle.estado === 'cargando';
+  const puedeOperar = puedeGestionar && detalle.estado === 'lista' && !guardando && !cargandoDocumentos && !errorDocumentos;
   const [buscarDocumento, setBuscarDocumento] = useState('');
   const [mostrarHistorial, setMostrarHistorial] = useState(false);
 
@@ -55,48 +60,11 @@ export default function PagosComprasPanel({ documentos = [] }) {
     );
   }, [buscarDocumento, id, opciones]);
 
-  const [resumen, setResumen] = useState(null);
-  const [cargando, setCargando] = useState(false);
-  const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
-  const [pago, setPago] = useState({
-    tipo_pago: 'ABONO',
-    monto: '',
-    fecha_pago: hoy(),
-    medio_pago: 'TRANSFERENCIA',
-    referencia_comprobante: '',
-  });
+  const [pago, setPago] = useState(pagoInicial);
   const [anulandoId, setAnulandoId] = useState(null);
   const [motivo, setMotivo] = useState('');
-
-  useEffect(() => {
-    if (!id || !opciones.some((d) => String(d.id) === String(id))) {
-      setId(opciones[0] ? String(opciones[0].id) : '');
-    }
-  }, [opciones, id]);
-
-  const actualizar = useCallback(async () => {
-    if (!id) {
-      setResumen(null);
-      return;
-    }
-    setCargando(true);
-    setError('');
-    try {
-      const data = await getPagosDocumentoCompra(id);
-      setResumen(data);
-    } catch (err) {
-      setError(mensaje(err));
-      setResumen(null);
-    } finally {
-      setCargando(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    actualizar();
-  }, [actualizar]);
 
   useEffect(() => {
     setOk('');
@@ -104,47 +72,58 @@ export default function PagosComprasPanel({ documentos = [] }) {
     setMostrarHistorial(false);
     setAnulandoId(null);
     setMotivo('');
+    setPago(pagoInicial());
   }, [id]);
+
+  function actualizarTodo() {
+    detalle.actualizar();
+    recargarDocumentos();
+  }
 
   async function registrar(e) {
     e.preventDefault();
-    if (guardando) return;
-    setGuardando(true);
-    setError('');
-    setOk('');
-    try {
-      await registrarPagoCompra(id, {
+    if (!puedeOperar) return;
+    const esTotal = pago.tipo_pago === 'PAGO_TOTAL';
+    const monto = esTotal ? resumen.saldo_pendiente : Number(pago.monto);
+    if (!Number.isSafeInteger(monto) || monto <= 0 || monto > resumen.saldo_pendiente) {
+      setError('Ingresa un monto positivo que no supere el saldo pendiente.');
+      return;
+    }
+    const resultado = await detalle.ejecutar(resumen, () => {
+      setError('');
+      setOk('');
+      return registrarPagoCompra(id, {
         tipo_pago: pago.tipo_pago,
-        monto: Number(pago.monto),
+        monto,
         fecha_pago: pago.fecha_pago,
         medio_pago: pago.medio_pago,
         referencia_comprobante: pago.referencia_comprobante.trim() || null,
       });
-      setPago((p) => ({ ...p, monto: '', referencia_comprobante: '' }));
-      await actualizar();
-      setOk('Pago registrado. Se actualizó el saldo del documento.');
-    } catch (err) {
-      setError(mensaje(err));
-    } finally {
-      setGuardando(false);
+    }, {
+      confirmar: () => window.confirm(
+        `¿Confirmas el ${esTotal ? 'pago total' : 'abono'} de ${clp(monto)} para el documento #${id} (${documento.folio})?`
+      ),
+      recargarListado: recargarDocumentos,
+    });
+    if (resultado?.aplicada) {
+      setPago(pagoInicial());
+      setOk(`Pago registrado en el documento #${id}.`);
+    } else if (resultado) {
+      setError(mensajePago(resultado.error, true));
     }
   }
 
   async function anular(pagoId) {
-    setGuardando(true);
-    setError('');
-    setOk('');
-    try {
-      await anularPagoCompra(pagoId, motivo.trim());
+    if (!puedeOperar || anulandoId !== pagoId || motivo.trim().length < 5 ||
+        !resumen.pagos.some((p) => p.id === pagoId && p.estado === 'ACTIVO')) return;
+    const resultado = await detalle.ejecutar(resumen, () => {
+      setError('');
+      setOk('');
       setAnulandoId(null);
-      setMotivo('');
-      await actualizar();
-      setOk('Pago anulado. Se restituyó su importe al saldo.');
-    } catch (err) {
-      setError(mensaje(err));
-    } finally {
-      setGuardando(false);
-    }
+      return anularPagoCompra(pagoId, motivo.trim());
+    }, { recargarListado: recargarDocumentos });
+    if (resultado?.aplicada) setOk('Pago anulado. Su importe se restituyó al saldo pendiente.');
+    else if (resultado) setError(mensajePago(resultado.error, true));
   }
 
   if (!sesion) return null;
@@ -156,14 +135,17 @@ export default function PagosComprasPanel({ documentos = [] }) {
           <h3>Pagos a proveedores</h3>
           <p>Abonos y saldo de facturas y boletas. Registros internos con bitácora de auditoría.</p>
         </div>
-        <button type="button" onClick={actualizar} disabled={cargando || !id} className="opc-btn">
+        <button type="button" onClick={actualizarTodo} disabled={cargando || guardando || cargandoDocumentos} className="opc-btn">
           Actualizar
         </button>
       </div>
 
-      {opciones.length === 0 ? (
-        <p>No hay facturas o boletas disponibles para registrar pagos.</p>
-      ) : (
+      {errorDocumentos && <p role="alert" className="opc-error">No se pudo actualizar el listado de documentos. {errorDocumentos}</p>}
+      {cargandoDocumentos && <p role="status">Consultando documentos de compra…</p>}
+      {opciones.length === 0 && !cargandoDocumentos && !errorDocumentos && (
+        <p>No hay facturas o boletas disponibles para consultar.</p>
+      )}
+      {id !== null && (
         <>
           <label className="opc-field opc-buscar-documento">
             Buscar factura o boleta
@@ -179,14 +161,16 @@ export default function PagosComprasPanel({ documentos = [] }) {
             Documento de compra
             <select
               value={id}
+              disabled={guardando}
               onChange={(e) => {
-                setId(e.target.value);
-                setResumen(null);
+                if (e.target.value !== id && detalle.permitirCambio()) setIdPreferido(e.target.value);
               }}
             >
               {opcionesVisibles.map((d) => (
                 <option key={d.id} value={d.id}>
-                  #{d.id} · {d.tipo_documento} {d.folio} · {clp(d.total_final)}
+                  #{d.id} · {d.tipo_documento} {d.folio}
+                  {!cargandoDocumentos && !errorDocumentos && Number.isSafeInteger(d.total_final)
+                    ? ` · ${clp(d.total_final)}` : ''}
                 </option>
               ))}
             </select>
@@ -202,9 +186,13 @@ export default function PagosComprasPanel({ documentos = [] }) {
               {ok}
             </p>
           )}
+          {detalle.estado === 'error' && (
+            <p role="alert" className="opc-error">No se pudo consultar el saldo y el historial del documento. {mensajePago(detalle.error)}</p>
+          )}
+          {detalle.estado === 'ausente' && <p role="status">El documento seleccionado ya no está disponible.</p>}
 
           {cargando ? (
-            <p>Consultando cuenta por pagar…</p>
+            <p role="status">Consultando cuenta por pagar…</p>
           ) : (
             resumen && (
               <>
@@ -236,6 +224,8 @@ export default function PagosComprasPanel({ documentos = [] }) {
                 {resumen.fecha_vencimiento && (
                   <p className="helper">Vencimiento del documento: {resumen.fecha_vencimiento}</p>
                 )}
+                {resumen.saldo_pendiente === 0 && <p className="helper">Este documento no tiene saldo pendiente.</p>}
+                {guardando && <p role="status">Procesando operación de pago…</p>}
 
                 {puedeGestionar && resumen.saldo_pendiente > 0 && (
                   <form className="opc-form" onSubmit={registrar}>
@@ -245,16 +235,8 @@ export default function PagosComprasPanel({ documentos = [] }) {
                         Tipo
                         <select
                           value={pago.tipo_pago}
-                          onChange={(e) =>
-                            setPago({
-                              ...pago,
-                              tipo_pago: e.target.value,
-                              monto:
-                                e.target.value === 'PAGO_TOTAL'
-                                  ? String(resumen.saldo_pendiente)
-                                  : '',
-                            })
-                          }
+                          disabled={!puedeOperar}
+                          onChange={(e) => setPago({ ...pago, tipo_pago: e.target.value, monto: '' })}
                         >
                           <option value="ABONO">Abono parcial</option>
                           <option value="PAGO_TOTAL">Pago total</option>
@@ -268,7 +250,9 @@ export default function PagosComprasPanel({ documentos = [] }) {
                           max={resumen.saldo_pendiente}
                           step="1"
                           required
-                          value={pago.monto}
+                          value={pago.tipo_pago === 'PAGO_TOTAL' ? resumen.saldo_pendiente : pago.monto}
+                          readOnly={pago.tipo_pago === 'PAGO_TOTAL'}
+                          disabled={!puedeOperar}
                           onChange={(e) => setPago({ ...pago, monto: e.target.value })}
                         />
                       </label>
@@ -278,6 +262,7 @@ export default function PagosComprasPanel({ documentos = [] }) {
                           type="date"
                           required
                           value={pago.fecha_pago}
+                          disabled={!puedeOperar}
                           onChange={(e) => setPago({ ...pago, fecha_pago: e.target.value })}
                         />
                       </label>
@@ -285,6 +270,7 @@ export default function PagosComprasPanel({ documentos = [] }) {
                         Medio de pago
                         <select
                           value={pago.medio_pago}
+                          disabled={!puedeOperar}
                           onChange={(e) => setPago({ ...pago, medio_pago: e.target.value })}
                         >
                           <option value="TRANSFERENCIA">Transferencia</option>
@@ -299,13 +285,14 @@ export default function PagosComprasPanel({ documentos = [] }) {
                       <input
                         maxLength={100}
                         value={pago.referencia_comprobante}
+                        disabled={!puedeOperar}
                         onChange={(e) =>
                           setPago({ ...pago, referencia_comprobante: e.target.value })
                         }
                         placeholder="Ej. transferencia 123456"
                       />
                     </label>
-                    <button type="submit" className="opc-btn opc-primary" disabled={guardando}>
+                    <button type="submit" className="opc-btn opc-primary" disabled={!puedeOperar}>
                       {guardando ? 'Registrando…' : 'Confirmar pago'}
                     </button>
                   </form>
@@ -319,12 +306,12 @@ export default function PagosComprasPanel({ documentos = [] }) {
                 >
                   {mostrarHistorial
                     ? 'Ocultar historial'
-                    : `Ver historial (${(resumen.pagos || []).length})`}
+                    : `Ver historial (${resumen.pagos.length})`}
                 </button>
 
                 {mostrarHistorial && (
                   <div className="opc-historial-contenido">
-                    {!(resumen.pagos || []).length ? (
+                    {!resumen.pagos.length ? (
                       <p>Aún no hay pagos registrados.</p>
                     ) : (
                       <div className="opc-table-wrap">
@@ -358,6 +345,7 @@ export default function PagosComprasPanel({ documentos = [] }) {
                                     <button
                                       type="button"
                                       className="opc-btn"
+                                      disabled={!puedeOperar}
                                       onClick={() => {
                                         setAnulandoId(item.id);
                                         setMotivo('');
@@ -366,12 +354,14 @@ export default function PagosComprasPanel({ documentos = [] }) {
                                       Anular
                                     </button>
                                   )}
-                                  {anulandoId === item.id && (
+                                  {puedeGestionar && item.estado === 'ACTIVO' && anulandoId === item.id && (
                                     <div className="opc-void">
+                                      <p>Se anulará el pago de {clp(item.monto)} del documento #{id} y su importe volverá al saldo pendiente.</p>
                                       <label>
                                         Motivo de anulación (mín. 5 caracteres)
                                         <input
                                           value={motivo}
+                                          disabled={!puedeOperar}
                                           maxLength={500}
                                           onChange={(e) => setMotivo(e.target.value)}
                                         />
@@ -379,7 +369,7 @@ export default function PagosComprasPanel({ documentos = [] }) {
                                       <button
                                         type="button"
                                         className="opc-btn"
-                                        disabled={guardando || motivo.trim().length < 5}
+                                        disabled={!puedeOperar || motivo.trim().length < 5}
                                         onClick={() => anular(item.id)}
                                       >
                                         Confirmar anulación

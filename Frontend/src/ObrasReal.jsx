@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { puedeGestionarPagos, rolDesdeSesion } from "./access.js";
 import { Stat } from "./ui";
 import { money } from "./data";
 import ObrasOperaciones from "./ObrasOperaciones";
@@ -695,7 +696,7 @@ export default function ObrasReal() {
 
           {pestanaDetalle === "resumen" &&
             obraElegida.estado === "Finalizada" &&
-            ["Administrador General", "Administración"].includes(rolActual) && (
+            puedeGestionarPagos(rolDesdeSesion(sesion)) && (
               <div className="card" style={{ margin: "14px 0", borderLeft: "4px solid #158b68" }}>
                 <h3>Obra finalizada: gestionar cobro</h3>
                 <p className="helper">
@@ -705,7 +706,7 @@ export default function ObrasReal() {
                 <button
                   className="btn primary"
                   type="button"
-                  onClick={() => navigate(`/finance?obra=${obraElegida.id}`)}
+                  onClick={() => navigate(`/finance?tab=cobros&obra=${obraElegida.id}`)}
                 >
                   Ir a Finanzas y gestionar cobro
                 </button>

@@ -1,5 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { puedeGestionarPagos, rolDesdeSesion } from './access.js';
+import { useAuthStore } from './stores/useAuthStore.js';
+import { useCuentaPago } from './useCuentaPago.js';
+import { mensajePago } from './services/contratoPagos.js';
 import ObrasParaCobrar from './ObrasParaCobrar';
 import { money } from './data';
 import { getObrasParaCobrar } from './services/obrasCobranzaApi';
@@ -19,65 +22,55 @@ const hoy = () => {
   ].join('-');
 };
 
-function mensajeError(error) {
-  const r = error?.response;
-  if (r?.status === 401) return 'Tu sesión venció. Vuelve a iniciar sesión.';
-  if (r?.status === 403) return 'Tu perfil no tiene permiso para gestionar cobros de obras.';
-  const data = r?.data;
-  if (typeof data?.detail === 'string') return data.detail;
-  if (data && typeof data === 'object') {
-    return Object.entries(data)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
-      .join(' · ');
-  }
-  return error?.message || 'No se pudo contactar al servidor.';
-}
-
-export default function FinanzasCobrosReal() {
-  const location = useLocation();
-  const obraQuery = Number(new URLSearchParams(location.search).get('obra') || 0);
+export default function FinanzasCobrosReal({ obraInicial = null }) {
+  const role = useAuthStore((state) => rolDesdeSesion(state.session));
+  const puedeGestionar = puedeGestionarPagos(role);
 
   const [cuentasObras, setCuentasObras] = useState([]);
   const [refrescarPendientes, setRefrescarPendientes] = useState(0);
-  const [obraSeleccionadaId, setObraSeleccionadaId] = useState(null);
-  const [detalleCuenta, setDetalleCuenta] = useState(null);
+  const [obraSeleccionadaId, setObraSeleccionadaId] = useState(obraInicial);
+  const itemElegido = cuentasObras.find((item) => item.id === obraSeleccionadaId);
+  const detalle = useCuentaPago(itemElegido?.id ?? null, getCuentaYPagosObra);
+  const { cuenta: detalleCuenta, guardando } = detalle;
+  const puedeOperar = puedeGestionar && detalle.estado === 'lista' && !guardando;
   const [tipoPago, setTipoPago] = useState('ABONO');
   const [montoPago, setMontoPago] = useState('');
   const [anulandoPagoId, setAnulandoPagoId] = useState(null);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
-  const [cargando, setCargando] = useState(true);
-  const [guardando, setGuardando] = useState(false);
+  const [estadoListado, setEstadoListado] = useState('cargando');
+  const cargando = estadoListado === 'cargando';
+  const [errorListado, setErrorListado] = useState('');
+  const solicitudListado = useRef(null);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
 
   const actualizar = useCallback(async () => {
-    setCargando(true);
+    const solicitud = {};
+    solicitudListado.current = solicitud;
+    setEstadoListado('cargando');
+    setErrorListado('');
     try {
       const listaCuentas = await getObrasParaCobrar();
+      if (solicitudListado.current !== solicitud) return;
       setCuentasObras(listaCuentas);
-      setError('');
+      setEstadoListado('lista');
     } catch (e) {
-      setError(mensajeError(e));
-    } finally {
-      setCargando(false);
+      if (solicitudListado.current !== solicitud) return;
+      setErrorListado(mensajePago(e));
+      setEstadoListado('error');
     }
   }, []);
 
-  const actualizarTodo = useCallback(() => {
+  function actualizarTodo() {
     setRefrescarPendientes((v) => v + 1);
-    return actualizar();
-  }, [actualizar]);
+    detalle.actualizar();
+    actualizar();
+  }
 
   useEffect(() => {
     actualizar();
+    return () => { solicitudListado.current = null; };
   }, [actualizar]);
-
-  useEffect(() => {
-    if (obraQuery > 0 && cuentasObras.some((item) => Number(item.id) === obraQuery)) {
-      seleccionarObra(obraQuery);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [obraQuery, cuentasObras.length]);
 
   const resumenKpis = useMemo(() => {
     let facturado = 0;
@@ -86,108 +79,81 @@ export default function FinanzasCobrosReal() {
     let vencido = 0;
 
     for (const item of cuentasObras) {
-      const c = item.cuenta || {};
-      facturado += Number(c.monto_total || 0);
-      cobrado += Number(c.total_abonado || 0);
-      pendiente += Number(c.saldo_pendiente || 0);
-      if (c.esta_vencida && Number(c.saldo_pendiente || 0) > 0) {
-        vencido += Number(c.saldo_pendiente || 0);
+      const c = item.cuenta;
+      facturado += c.monto_total;
+      cobrado += c.total_abonado;
+      pendiente += c.saldo_pendiente;
+      if (c.esta_vencida && c.saldo_pendiente > 0) {
+        vencido += c.saldo_pendiente;
       }
     }
     return { facturado, cobrado, pendiente, vencido };
   }, [cuentasObras]);
 
-  const itemElegido =
-    cuentasObras.find((item) => Number(item.id) === Number(obraSeleccionadaId)) || null;
-
-  async function seleccionarObra(obraId) {
-    if (guardando) return;
-    if (!obraId) {
-      setObraSeleccionadaId(null);
-      setDetalleCuenta(null);
-      return;
-    }
+  function seleccionarObra(obraId) {
+    if (obraId === obraSeleccionadaId || !detalle.permitirCambio()) return;
     setObraSeleccionadaId(obraId);
-    setDetalleCuenta(null);
     setTipoPago('ABONO');
     setMontoPago('');
     setAnulandoPagoId(null);
     setMotivoAnulacion('');
     setError('');
     setAviso('');
-    try {
-      const data = await getCuentaYPagosObra(obraId);
-      setDetalleCuenta(data);
-    } catch (e) {
-      setError(mensajeError(e));
-    }
   }
 
   async function handleRegistrarPago(event) {
     event.preventDefault();
-    if (!itemElegido || !detalleCuenta || guardando) return;
-    const formulario = event.currentTarget;
-    const datos = new FormData(formulario);
-    const monto = Number(montoPago);
+    if (!puedeOperar || !itemElegido) return;
+    const datos = new FormData(event.currentTarget);
+    const esTotal = tipoPago === 'PAGO_TOTAL';
+    const monto = esTotal ? detalleCuenta.saldo_pendiente : Number(montoPago);
 
     if (!Number.isSafeInteger(monto) || monto <= 0 || monto > detalleCuenta.saldo_pendiente) {
       setError(`El monto debe estar entre $1 y ${money(detalleCuenta.saldo_pendiente)}.`);
       return;
     }
 
-    setGuardando(true);
-    setError('');
-    setAviso('');
-    try {
-      await registrarPagoObra(itemElegido.id, {
+    const resultado = await detalle.ejecutar(detalleCuenta, () => {
+      setError('');
+      setAviso('');
+      return registrarPagoObra(itemElegido.id, {
         tipo_pago: tipoPago,
         monto,
         fecha_pago: String(datos.get('fecha_pago')),
         medio_pago: String(datos.get('medio_pago')),
         referencia_comprobante: String(datos.get('referencia_comprobante') || '').trim() || null,
       });
-      setAviso(`Pago de ${money(monto)} registrado en Obra #${itemElegido.id}.`);
+    }, {
+      confirmar: () => window.confirm(
+        `¿Confirmas el ${esTotal ? 'pago total' : 'abono'} de ${money(monto)} para la obra #${itemElegido.id} (${itemElegido.cliente_nombre})?`
+      ),
+      recargarListado: actualizar,
+    });
+    if (resultado?.aplicada) {
+      setAviso(`Pago de ${money(monto)} registrado en la obra #${itemElegido.id}.`);
       setTipoPago('ABONO');
       setMontoPago('');
-      formulario.reset();
-
-      const [nuevoDetalle] = await Promise.all([
-        getCuentaYPagosObra(itemElegido.id),
-        actualizar(),
-      ]);
-      setDetalleCuenta(nuevoDetalle);
-    } catch (e) {
-      setError(mensajeError(e));
-    } finally {
-      setGuardando(false);
+    } else if (resultado) {
+      setError(mensajePago(resultado.error, true));
     }
   }
 
   async function handleAnularPago(pagoId) {
-    if (!itemElegido || guardando) return;
+    if (!puedeOperar || !itemElegido || anulandoPagoId !== pagoId ||
+        !detalleCuenta.pagos.some((p) => p.id === pagoId && p.estado === 'ACTIVO')) return;
     if (motivoAnulacion.trim().length < 5) {
       setError('Debes indicar un motivo de anulación de al menos 5 caracteres.');
       return;
     }
 
-    setGuardando(true);
-    setError('');
-    setAviso('');
-    try {
-      await anularPagoObra(pagoId, motivoAnulacion.trim());
+    const resultado = await detalle.ejecutar(detalleCuenta, () => {
+      setError('');
+      setAviso('');
       setAnulandoPagoId(null);
-      setMotivoAnulacion('');
-      setAviso(`Pago #${pagoId} anulado y saldo restituido.`);
-      const [nuevoDetalle] = await Promise.all([
-        getCuentaYPagosObra(itemElegido.id),
-        actualizar(),
-      ]);
-      setDetalleCuenta(nuevoDetalle);
-    } catch (e) {
-      setError(mensajeError(e));
-    } finally {
-      setGuardando(false);
-    }
+      return anularPagoObra(pagoId, motivoAnulacion.trim());
+    }, { recargarListado: actualizar });
+    if (resultado?.aplicada) setAviso(`Pago #${pagoId} anulado. Su importe se restituyó al saldo pendiente.`);
+    else if (resultado) setError(mensajePago(resultado.error, true));
   }
 
   return (
@@ -200,7 +166,7 @@ export default function FinanzasCobrosReal() {
           <button
             type="button"
             className="btn ghost"
-            disabled={guardando || cargando}
+            disabled={guardando || cargando || detalle.estado === 'cargando'}
             onClick={actualizarTodo}
           >
             {cargando ? 'Actualizando...' : 'Actualizar cobros'}
@@ -222,6 +188,7 @@ export default function FinanzasCobrosReal() {
           {aviso}
         </div>
       )}
+      {guardando && <p role="status" className="helper">Procesando operación de cobro…</p>}
 
       <div className="fin-indicadores">
         {[
@@ -232,106 +199,119 @@ export default function FinanzasCobrosReal() {
         ].map(([titulo, valor]) => (
           <div key={titulo} className="card fin-indicador">
             <small>{titulo}</small>
-            <strong>{cargando ? '—' : valor}</strong>
+            <strong>{estadoListado === 'lista' && cuentasObras.length > 0 ? valor : '—'}</strong>
           </div>
         ))}
       </div>
 
-      <ObrasParaCobrar onRegistrado={actualizar} refreshTick={refrescarPendientes} />
+      {puedeGestionar && <ObrasParaCobrar onRegistrado={actualizar} refreshTick={refrescarPendientes} />}
 
       <div className="card fin-panel">
         <div className="page-heading">
           <h3>Cuentas por cobrar de obras</h3>
-          <span className="helper">{cuentasObras.length} cuenta(s) registrada(s)</span>
+          {estadoListado === 'lista' && <span className="helper">{cuentasObras.length} cuenta(s) registrada(s)</span>}
         </div>
 
-        <div className="table-scroll">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Obra</th>
-                <th>Cliente</th>
-                <th>Total c/IVA</th>
-                <th>Cobrado</th>
-                <th>Saldo</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cuentasObras.map((item) => {
-                const c = item.cuenta || {};
-                const estaVencida = Boolean(c.esta_vencida && Number(c.saldo_pendiente) > 0);
-                const etiquetaEstado = estaVencida
-                  ? 'Vencida'
-                  : { PENDIENTE: 'Pendiente', ABONADA: 'Abonada', PAGADA: 'Pagada' }[c.estado] ||
-                    c.estado;
+        {cargando && <p role="status" className="helper">Consultando cuentas por cobrar…</p>}
+        {errorListado && <p role="alert" className="error-banner fin-mensaje">No se pudo cargar el listado de cuentas. {errorListado}</p>}
+        {estadoListado === 'lista' && cuentasObras.length > 0 && (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Obra</th>
+                  <th>Cliente</th>
+                  <th>Total c/IVA</th>
+                  <th>Cobrado</th>
+                  <th>Saldo</th>
+                  <th>Estado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cuentasObras.map((item) => {
+                  const c = item.cuenta;
+                  const estaVencida = Boolean(c.esta_vencida && Number(c.saldo_pendiente) > 0);
+                  const etiquetaEstado = estaVencida
+                    ? 'Vencida'
+                    : { PENDIENTE: 'Pendiente', ABONADA: 'Abonada', PAGADA: 'Pagada' }[c.estado] ||
+                      c.estado;
 
-                return (
-                  <tr key={item.id}>
-                    <td>
-                      <strong>
-                        Obra #{item.id} · {item.tipo_servicio}
-                      </strong>
-                      <small>
-                        {c.fecha_vencimiento ? `Vence ${c.fecha_vencimiento}` : 'Sin vencimiento'}
-                      </small>
-                    </td>
-                    <td>
-                      {item.cliente_nombre}
-                      {item.cliente_rut ? ` (${item.cliente_rut})` : ''}
-                    </td>
-                    <td>{money(c.monto_total)}</td>
-                    <td>{money(c.total_abonado)}</td>
-                    <td>{money(c.saldo_pendiente)}</td>
-                    <td>
-                      <span className="tag">{etiquetaEstado}</span>
-                    </td>
-                    <td>
-                      <div className="fin-acciones">
-                        <button
-                          type="button"
-                          className="btn tiny ghost"
-                          onClick={() => seleccionarObra(item.id)}
-                        >
-                          {Number(obraSeleccionadaId) === Number(item.id)
-                            ? 'Seleccionada'
-                            : 'Ver / Cobrar'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <strong>
+                          Obra #{item.id} · {item.tipo_servicio}
+                        </strong>
+                        <small>
+                          {c.fecha_vencimiento ? `Vence ${c.fecha_vencimiento}` : 'Sin vencimiento'}
+                        </small>
+                      </td>
+                      <td>
+                        {item.cliente_nombre}
+                        {item.cliente_rut ? ` (${item.cliente_rut})` : ''}
+                      </td>
+                      <td>{money(c.monto_total)}</td>
+                      <td>{money(c.total_abonado)}</td>
+                      <td>{money(c.saldo_pendiente)}</td>
+                      <td>
+                        <span className="tag">{etiquetaEstado}</span>
+                      </td>
+                      <td>
+                        <div className="fin-acciones">
+                          <button
+                            type="button"
+                            className="btn tiny ghost"
+                            disabled={guardando}
+                            onClick={() => seleccionarObra(item.id)}
+                          >
+                            {Number(obraSeleccionadaId) === Number(item.id)
+                              ? 'Seleccionada'
+                              : (puedeGestionar ? 'Ver / Cobrar' : 'Ver cuenta')}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-        {!cuentasObras.length && !cargando && (
+        {estadoListado === 'lista' && !cuentasObras.length && (
           <p className="helper">
             Aún no hay cuentas por cobrar generadas. Aprueba un presupuesto para abrir su cuenta.
           </p>
         )}
       </div>
 
-      {itemElegido && detalleCuenta && (
+      {estadoListado === 'lista' && obraSeleccionadaId !== null && !itemElegido && (
+        <p role="status" className="helper">La obra #{obraSeleccionadaId} no tiene una cuenta disponible para consultar.</p>
+      )}
+      {itemElegido && (
         <div className="card fin-panel" id="fin-cobro-panel">
           <div className="page-heading">
             <div>
               <h3>
                 Cobros de Obra #{itemElegido.id} ({itemElegido.cliente_nombre})
               </h3>
-              <p className="helper">
+              {detalleCuenta && <p className="helper">
                 Total cuenta: <strong>{money(detalleCuenta.monto_total)}</strong> · Saldo por cobrar:{' '}
                 <strong>{money(detalleCuenta.saldo_pendiente)}</strong>
-              </p>
+              </p>}
             </div>
-            <button className="btn ghost" type="button" onClick={() => seleccionarObra(null)}>
+            <button className="btn ghost" type="button" disabled={guardando} onClick={() => seleccionarObra(null)}>
               Cerrar
             </button>
           </div>
 
-          {detalleCuenta.saldo_pendiente > 0 && (
+          {detalle.estado === 'cargando' && <p role="status" className="helper">Consultando saldo e historial de la obra…</p>}
+          {detalle.estado === 'ausente' && <p role="status" className="helper">La cuenta de esta obra ya no está disponible.</p>}
+          {detalle.estado === 'error' && (
+            <p role="alert" className="error-banner fin-mensaje">No se pudo consultar el saldo y el historial de la obra. {mensajePago(detalle.error)}</p>
+          )}
+          {puedeGestionar && detalleCuenta?.saldo_pendiente > 0 && (
             <form onSubmit={handleRegistrarPago}>
               <div className="form-grid">
                 <div className="form-field">
@@ -339,14 +319,10 @@ export default function FinanzasCobrosReal() {
                   <select
                     className="form-control"
                     value={tipoPago}
+                    disabled={!puedeOperar}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setTipoPago(val);
-                      if (val === 'PAGO_TOTAL') {
-                        setMontoPago(String(detalleCuenta.saldo_pendiente));
-                      } else {
-                        setMontoPago('');
-                      }
+                      setTipoPago(e.target.value);
+                      setMontoPago('');
                     }}
                   >
                     <option value="ABONO">Abono parcial</option>
@@ -362,7 +338,9 @@ export default function FinanzasCobrosReal() {
                     min="1"
                     step="1"
                     max={detalleCuenta.saldo_pendiente}
-                    value={montoPago}
+                    value={tipoPago === 'PAGO_TOTAL' ? detalleCuenta.saldo_pendiente : montoPago}
+                    readOnly={tipoPago === 'PAGO_TOTAL'}
+                    disabled={!puedeOperar}
                     onChange={(e) => setMontoPago(e.target.value)}
                     required
                   />
@@ -375,13 +353,14 @@ export default function FinanzasCobrosReal() {
                     name="fecha_pago"
                     type="date"
                     defaultValue={hoy()}
+                    disabled={!puedeOperar}
                     required
                   />
                 </div>
 
                 <div className="form-field">
                   <label>Medio de pago *</label>
-                  <select className="form-control" name="medio_pago" defaultValue="TRANSFERENCIA">
+                  <select className="form-control" name="medio_pago" defaultValue="TRANSFERENCIA" disabled={!puedeOperar}>
                     <option value="TRANSFERENCIA">Transferencia Electrónica</option>
                     <option value="EFECTIVO">Efectivo</option>
                     <option value="CHEQUE">Cheque</option>
@@ -394,24 +373,25 @@ export default function FinanzasCobrosReal() {
                   <input
                     className="form-control"
                     name="referencia_comprobante"
+                    disabled={!puedeOperar}
                     maxLength="100"
                     placeholder="N° de transferencia o cheque"
                   />
                 </div>
               </div>
 
-              <button className="btn primary" disabled={guardando} type="submit">
+              <button className="btn primary" disabled={!puedeOperar} type="submit">
                 {guardando ? 'Registrando...' : 'Registrar pago'}
               </button>
             </form>
           )}
 
-          {detalleCuenta.saldo_pendiente === 0 && (
+          {detalleCuenta?.saldo_pendiente === 0 && (
             <div className="fin-nota">Esta cuenta se encuentra completamente pagada.</div>
           )}
 
-          <h4 className="fin-historial-titulo">Historial de pagos</h4>
-          {(detalleCuenta.pagos || []).length ? (
+          {detalleCuenta && <h4 className="fin-historial-titulo">Historial de pagos</h4>}
+          {detalleCuenta?.pagos.length ? (
             <div className="table-scroll">
               <table className="data-table">
                 <thead>
@@ -435,11 +415,11 @@ export default function FinanzasCobrosReal() {
                       <td>{p.referencia_comprobante || '—'}</td>
                       <td>{p.estado === 'ACTIVO' ? 'Activo' : 'Anulado'}</td>
                       <td>
-                        {p.estado === 'ACTIVO' && (
+                        {puedeGestionar && p.estado === 'ACTIVO' && (
                           <button
                             type="button"
                             className="btn tiny subtle"
-                            disabled={guardando}
+                            disabled={!puedeOperar}
                             onClick={() => {
                               setAnulandoPagoId(p.id);
                               setMotivoAnulacion('');
@@ -448,22 +428,25 @@ export default function FinanzasCobrosReal() {
                             Anular
                           </button>
                         )}
-                        {anulandoPagoId === p.id && (
+                        {puedeGestionar && p.estado === 'ACTIVO' && anulandoPagoId === p.id && (
                           <div style={{ marginTop: 6 }}>
+                            <p>Se anulará el pago de {money(p.monto)} de la obra #{itemElegido.id} y su importe volverá al saldo pendiente.</p>
                             <input
                               className="form-control"
                               placeholder="Motivo de anulación (mín. 5 caracteres)"
                               value={motivoAnulacion}
+                              disabled={!puedeOperar}
+                              maxLength={500}
                               onChange={(e) => setMotivoAnulacion(e.target.value)}
                             />
                             <div className="fin-acciones" style={{ marginTop: 4 }}>
                               <button
                                 type="button"
                                 className="btn tiny primary"
-                                disabled={guardando || motivoAnulacion.trim().length < 5}
+                                disabled={!puedeOperar || motivoAnulacion.trim().length < 5}
                                 onClick={() => handleAnularPago(p.id)}
                               >
-                                Confirmar
+                                Confirmar anulación
                               </button>
                               <button
                                 type="button"
@@ -482,7 +465,7 @@ export default function FinanzasCobrosReal() {
               </table>
             </div>
           ) : (
-            <p className="helper">Sin pagos registrados para esta obra.</p>
+            detalleCuenta && <p className="helper">Sin pagos registrados para esta obra.</p>
           )}
         </div>
       )}

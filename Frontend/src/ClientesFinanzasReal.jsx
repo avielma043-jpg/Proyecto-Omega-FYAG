@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import FinanzasCobrosReal from "./FinanzasCobrosReal";
 import CotizadorInteligente from "./components/obras/CotizadorInteligente";
 import { apiClient } from "./services/apiClient";
@@ -46,7 +47,14 @@ const vencimientoDefault = () => {
 };
 
 export default function ClientesFinanzasReal() {
-  const [pestana, setPestana] = useState("presupuestos");
+  const [params, setParams] = useSearchParams();
+  const obraParam = params.get("obra") || "";
+  const obraId = Number(obraParam);
+  const obraInicial = /^\d+$/.test(obraParam) && Number.isSafeInteger(obraId) && obraId > 0 ? obraId : null;
+  const tab = params.get("tab");
+  const pestana = ["clientes", "presupuestos", "cobros"].includes(tab)
+    ? tab
+    : (obraInicial === null ? "presupuestos" : "cobros");
   const [buscarCliente, setBuscarCliente] = useState("");
   const [buscarPresupuesto, setBuscarPresupuesto] = useState("");
   const [filtrarEstado, setFiltrarEstado] = useState("Todos");
@@ -142,7 +150,14 @@ export default function ClientesFinanzasReal() {
   }, [presupuestos, buscarPresupuesto, filtrarEstado, lookup]);
 
   function cambiarPestana(nueva) {
-    setPestana(nueva);
+    if (nueva !== pestana) {
+      setParams((actuales) => {
+        const siguientes = new URLSearchParams(actuales);
+        siguientes.delete("obra");
+        siguientes.set("tab", nueva);
+        return siguientes;
+      }, { replace: true });
+    }
     setNotice("");
     setFormError("");
   }
@@ -700,7 +715,7 @@ export default function ClientesFinanzasReal() {
           role="tabpanel"
           aria-labelledby="omega-cf-tab-cobros"
         >
-          <FinanzasCobrosReal />
+          <FinanzasCobrosReal key={obraInicial ?? "cobros"} obraInicial={obraInicial} />
         </section>
       )}
     </div>

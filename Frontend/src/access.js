@@ -25,6 +25,10 @@ export function puedeAccederModulo(rol, modulo) {
   return ACCESS[rol].includes(modulo);
 }
 
+export function puedeGestionarPagos(rol) {
+  return rol === 'Administrador General' || rol === 'Administración / Finanzas';
+}
+
 export function rolesAsignables(rol, roles) {
   if (!puedeAccederModulo(rol, 'security')) return [];
   return roles.filter((opcion) => {

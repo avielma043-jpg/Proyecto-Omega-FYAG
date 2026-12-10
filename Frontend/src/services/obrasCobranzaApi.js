@@ -1,4 +1,5 @@
 import { apiClient } from "./apiClient";
+import { getCuentaYPagosObra } from "./finanzasCobrosApi.js";
 
 export async function getObrasParaCobrar() {
   const [{ data: obras }, { data: clientes }] = await Promise.all([
@@ -6,16 +7,15 @@ export async function getObrasParaCobrar() {
     apiClient.get("obras/clientes/"),
   ]);
 
-  const clientesMap = new Map(
-    (Array.isArray(clientes) ? clientes : []).map((c) => [c.id, c])
-  );
+  if (!Array.isArray(obras) || !Array.isArray(clientes)) {
+    throw new Error("El servidor devolvió un listado de obras o clientes incompleto.");
+  }
+  const clientesMap = new Map(clientes.map((c) => [c.id, c]));
 
   const resultados = await Promise.all(
-    (Array.isArray(obras) ? obras : []).map(async (obra) => {
+    obras.map(async (obra) => {
       try {
-        const { data: cuenta } = await apiClient.get(
-          `obras/${encodeURIComponent(obra.id)}/pagos/`
-        );
+        const cuenta = await getCuentaYPagosObra(obra.id);
         const cliente = clientesMap.get(obra.id_cliente);
         return {
           ...obra,

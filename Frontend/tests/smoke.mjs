@@ -3,7 +3,8 @@ import { ACCESS, ROLES, NORMALIZE_ROLE, money, seed, nextId, costWork } from '..
 import { login, getRoles, getUsers, createUser, editUser, listResult, normalizeAxiosError } from '../src/api.js';
 import { apiClient } from '../src/services/apiClient.js';
 import { useAuthStore } from '../src/stores/useAuthStore.js';
-import { puedeAccederModulo, puedeEditarUsuario, rolDesdeSesion, rolesAsignables } from '../src/access.js';
+import { puedeAccederModulo, puedeEditarUsuario, puedeGestionarPagos, rolDesdeSesion, rolesAsignables } from '../src/access.js';
+import { mensajePago, validarCuentaPago } from '../src/services/contratoPagos.js';
 
 const demo = seed();
 assert.equal(demo.items.length, 8);
@@ -57,6 +58,20 @@ assert.equal(puedeEditarUsuario(administracion, { ...cuentaTecnica, rol: 1 }, ca
 assert.equal(puedeEditarUsuario(administracion, { rol: 5 }, catalogoRoles), false);
 assert.equal(puedeEditarUsuario(tecnico, cuentaTecnica, catalogoRoles), false);
 assert.match(normalizeAxiosError({ response: { status: 403 } }).message, /no tiene permiso/);
+
+assert.deepEqual(ROLES.filter(puedeGestionarPagos), [adminGeneral, administracion]);
+const cuentaPagada = { obra_id: 21, saldo_pendiente: 0, pagos: [] };
+assert.equal(validarCuentaPago(cuentaPagada, '21', 'obra_id', ['saldo_pendiente']), cuentaPagada);
+assert.throws(() => validarCuentaPago(cuentaPagada, 22, 'obra_id', ['saldo_pendiente']), /otra cuenta/);
+assert.throws(
+  () => validarCuentaPago({ ...cuentaPagada, saldo_pendiente: null }, 21, 'obra_id', ['saldo_pendiente']),
+  /incompletos/
+);
+assert.throws(
+  () => validarCuentaPago({ ...cuentaPagada, pagos: [{ id: 1 }] }, 21, 'obra_id', ['saldo_pendiente']),
+  /incompletos/
+);
+assert.match(mensajePago({ isAxiosError: true }, true), /Revisa el saldo y el historial/);
 
 const originalAdapter = apiClient.defaults.adapter;
 const originalSession = useAuthStore.getState().session;

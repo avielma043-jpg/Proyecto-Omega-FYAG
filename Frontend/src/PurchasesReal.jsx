@@ -66,6 +66,7 @@ export default function PurchasesReal() {
   const [savingDocumento, setSavingDocumento] = useState(false);
   const [showDocumentoForm, setShowDocumentoForm] = useState(false);
   const siguienteLineaId = useRef(1);
+  const solicitudDocumentos = useRef(null);
   const [lineasFactura, setLineasFactura] = useState([crearLineaFactura(1)]);
 
   const cargarProveedores = useCallback(async () => {
@@ -83,16 +84,19 @@ export default function PurchasesReal() {
   }, []);
 
   const cargarDocumentos = useCallback(async () => {
+    const solicitud = {};
+    solicitudDocumentos.current = solicitud;
     setLoadingDocumentos(true);
     setErrorDocumentos("");
     try {
       const data = await getDocumentos();
-      const lista = Array.isArray(data) ? data : data.results || [];
-      setDocumentos(lista);
+      const lista = Array.isArray(data) ? data : data?.results;
+      if (!Array.isArray(lista)) throw new Error("El servidor devolvió un listado de documentos incompleto.");
+      if (solicitudDocumentos.current === solicitud) setDocumentos(lista);
     } catch (err) {
-      setErrorDocumentos(getError(err));
+      if (solicitudDocumentos.current === solicitud) setErrorDocumentos(getError(err));
     } finally {
-      setLoadingDocumentos(false);
+      if (solicitudDocumentos.current === solicitud) setLoadingDocumentos(false);
     }
   }, []);
 
@@ -115,6 +119,7 @@ export default function PurchasesReal() {
 
   useEffect(() => {
     cargarDocumentos();
+    return () => { solicitudDocumentos.current = null; };
   }, [cargarDocumentos]);
 
   useEffect(() => {
@@ -870,7 +875,14 @@ export default function PurchasesReal() {
         </div>
       )}
 
-      {seccionCompras === "pagos" && <PagosComprasPanel documentos={documentos} />}
+      {seccionCompras === "pagos" && (
+        <PagosComprasPanel
+          documentos={documentos}
+          cargandoDocumentos={loadingDocumentos}
+          errorDocumentos={errorDocumentos}
+          recargarDocumentos={cargarDocumentos}
+        />
+      )}
     </div>
   );
 }
