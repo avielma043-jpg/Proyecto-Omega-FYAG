@@ -46,18 +46,6 @@ export const sugerirPrecio = (id, { margen_objetivo, imprevistos, aplicar = fals
     })
     .then(data);
 
-export const aprobarYCrearObra = (
-  id,
-  { tecnico_id = null, tipo_servicio, fecha_vencimiento_cuenta = null }
-) =>
-  apiClient
-    .post(`obras/presupuestos/${idValido(id)}/aprobar/`, {
-      tecnico_id,
-      tipo_servicio,
-      fecha_vencimiento_cuenta,
-    })
-    .then(data);
-
 export const buscarArticulosActivos = () =>
   apiClient.get("logistica/lookups/articulos-activos/").then(data);
 

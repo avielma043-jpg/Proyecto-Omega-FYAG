@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { money } from "./data";
-import { apiClient } from "./services/apiClient";
+import { buscarArticulosActivos } from "./services/cotizadorApi";
 import { getArticulos, getMovimientosCardex, createMovimiento } from "./services/logisticaApi";
 import {
   getHorasTrabajadas,
@@ -47,12 +47,7 @@ async function obtenerArticulosDisponibles() {
     return await getArticulos();
   } catch (err) {
     if (err?.response?.status === 403) {
-      const { data } = await apiClient.get("logistica/lookups/articulos/");
-      const lista = Array.isArray(data) ? data : data?.results || [];
-      return lista.map((a) => ({
-        ...a,
-        precio_lista_vigente: a.ultimo_costo ?? 0,
-      }));
+      return buscarArticulosActivos();
     }
     throw err;
   }
@@ -274,7 +269,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
     },
     {
       label: "Hoja de servicio firmada",
-      ok: hojas === null ? null : hojasObra.some((h) => h.estado_firma && h.firma_canvas_base64),
+      ok: hojas === null ? null : hojasObra.some((h) => h.estado_firma),
     },
   ];
 

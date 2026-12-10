@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { impedimentoAprobacion, presupuestoConAprobacion } from '../../presupuestos.js';
 import {
   TIPOS_COTIZACION,
   consultarPresupuesto,
   agregarPartida,
   borrarPartida,
   sugerirPrecio,
-  aprobarYCrearObra,
   buscarArticulosActivos,
   buscarTecnicos,
   normalizarLista,
@@ -28,8 +28,11 @@ const vencimientoDefault = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
-  const [presupuesto, setPresupuesto] = useState(null);
+export default function CotizadorInteligente({ presupuestoId, onAprobar, aprobando, aprobacionConfirmada, onPresupuestoActualizado }) {
+  const [presupuestoCargado, setPresupuesto] = useState(null);
+  const presupuesto = aprobacionConfirmada && presupuestoCargado?.estado === 'Pendiente'
+    ? presupuestoConAprobacion(presupuestoCargado, aprobacionConfirmada)
+    : presupuestoCargado;
   const [articulos, setArticulos] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -53,8 +56,9 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
   const recargar = useCallback(async () => {
     const actual = await consultarPresupuesto(presupuestoId);
     setPresupuesto(actual);
+    onPresupuestoActualizado(actual);
     return actual;
-  }, [presupuestoId]);
+  }, [presupuestoId, onPresupuestoActualizado]);
 
   useEffect(() => {
     let activo = true;
@@ -85,7 +89,7 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
   }, [presupuestoId]);
 
   const hacer = async (accion, operacion, mensaje) => {
-    if (ocupado) return null;
+    if (ocupado || aprobando) return null;
     setOcupado(accion);
     setError('');
     setAviso('');
@@ -106,6 +110,7 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
   const analisis = previsualizacion || presupuesto?.analisis_teorico || {};
   const semaforo = analisis.nivel_alerta || 'ROJO';
   const partidas = presupuesto?.detalles || [];
+  const requisitoAprobacion = impedimentoAprobacion(presupuesto);
 
   const agregar = async (event) => {
     event.preventDefault();
@@ -175,23 +180,27 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
 
   const aprobar = async (event) => {
     event.preventDefault();
-    if (bloqueado) return;
-    if (!window.confirm('¿Aprobar este presupuesto y generar la Obra y Cuenta por Cobrar?')) {
+    if (!onAprobar || requisitoAprobacion || ocupado || aprobando) return;
+    setError('');
+    setAviso('');
+    let resultado;
+    try {
+      resultado = await onAprobar(presupuesto, {
+        tipo_servicio: tipoServicio.trim(),
+        tecnico_id: tecnicoId ? Number(tecnicoId) : null,
+        fecha_vencimiento_cuenta: fechaVencimiento || null,
+      }, () => window.confirm('¿Aprobar este presupuesto y generar la obra y su cuenta por cobrar?'));
+    } catch (err) {
+      setError(`No se pudo aprobar el presupuesto. ${mensajeApi(err)}`);
       return;
     }
-    const res = await hacer(
-      'aprobar',
-      () =>
-        aprobarYCrearObra(presupuestoId, {
-          tipo_servicio: tipoServicio.trim() || 'Mantención',
-          tecnico_id: tecnicoId ? Number(tecnicoId) : null,
-          fecha_vencimiento_cuenta: fechaVencimiento || null,
-        }),
-      'Presupuesto aprobado. Obra y Cuenta por Cobrar generadas.'
-    );
-    if (res) {
-      setPrevisualizacion(null);
-      await onAprobado?.(res);
+    if (!resultado) return;
+    setPresupuesto((actual) => presupuestoConAprobacion(actual, resultado));
+    setPrevisualizacion(null);
+    try {
+      await recargar();
+    } catch (err) {
+      setError(`El presupuesto fue aprobado, pero no se pudo recargar el cotizador. ${mensajeApi(err)}`);
     }
   };
 
@@ -436,9 +445,10 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
             </div>
           )}
 
-          {!bloqueado && (
+          {!bloqueado && onAprobar && (
             <form onSubmit={aprobar} className="cot-form" style={{ marginTop: 16 }}>
               <h4>Aprobar y generar Obra</h4>
+              {requisitoAprobacion && <p className="helper">{requisitoAprobacion}</p>}
               <label>
                 Tipo de servicio *
                 <select value={tipoServicio} onChange={(e) => setTipoServicio(e.target.value)}>
@@ -470,9 +480,9 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
               <button
                 type="submit"
                 className="cot-primary"
-                disabled={!!ocupado || Number(presupuesto.precio_venta_neto || 0) <= 0}
+                disabled={!!ocupado || aprobando || !!requisitoAprobacion}
               >
-                {ocupado === 'aprobar' ? 'Aprobando...' : 'Aprobar y abrir cuenta'}
+                {aprobando ? 'Aprobando...' : 'Aprobar y abrir cuenta'}
               </button>
             </form>
           )}

@@ -22,7 +22,7 @@ const hoy = () => {
   ].join('-');
 };
 
-export default function FinanzasCobrosReal({ obraInicial = null }) {
+export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, aprobando, ultimaAprobacion }) {
   const role = useAuthStore((state) => rolDesdeSesion(state.session));
   const puedeGestionar = puedeGestionarPagos(role);
 
@@ -70,7 +70,7 @@ export default function FinanzasCobrosReal({ obraInicial = null }) {
   useEffect(() => {
     actualizar();
     return () => { solicitudListado.current = null; };
-  }, [actualizar]);
+  }, [actualizar, ultimaAprobacion]);
 
   const resumenKpis = useMemo(() => {
     let facturado = 0;
@@ -204,7 +204,14 @@ export default function FinanzasCobrosReal({ obraInicial = null }) {
         ))}
       </div>
 
-      {puedeGestionar && <ObrasParaCobrar onRegistrado={actualizar} refreshTick={refrescarPendientes} />}
+      {onAprobar && (
+        <ObrasParaCobrar
+          onAprobar={onAprobar}
+          aprobando={aprobando}
+          ultimaAprobacion={ultimaAprobacion}
+          refreshTick={refrescarPendientes}
+        />
+      )}
 
       <div className="card fin-panel">
         <div className="page-heading">

@@ -3,8 +3,9 @@ import { ACCESS, ROLES, NORMALIZE_ROLE, money, seed, nextId, costWork } from '..
 import { login, getRoles, getUsers, createUser, editUser, listResult, normalizeAxiosError } from '../src/api.js';
 import { apiClient } from '../src/services/apiClient.js';
 import { useAuthStore } from '../src/stores/useAuthStore.js';
-import { puedeAccederModulo, puedeEditarUsuario, puedeGestionarPagos, rolDesdeSesion, rolesAsignables } from '../src/access.js';
+import { puedeAccederModulo, puedeAprobarPresupuestos, puedeEditarUsuario, puedeGestionarPagos, rolDesdeSesion, rolesAsignables } from '../src/access.js';
 import { mensajePago, validarCuentaPago } from '../src/services/contratoPagos.js';
+import { impedimentoAprobacion, obraVinculada, presupuestoConAprobacion } from '../src/presupuestos.js';
 
 const demo = seed();
 assert.equal(demo.items.length, 8);
@@ -72,6 +73,20 @@ assert.throws(
   /incompletos/
 );
 assert.match(mensajePago({ isAxiosError: true }, true), /Revisa el saldo y el historial/);
+
+assert.deepEqual(ROLES.filter(puedeAprobarPresupuestos), [adminGeneral, administracion]);
+const presupuestoPendiente = { id: 87, estado: 'Pendiente', precio_venta_neto: 1200, detalles: [{ id: 1 }] };
+assert.equal(impedimentoAprobacion(presupuestoPendiente), '');
+assert.match(impedimentoAprobacion({ ...presupuestoPendiente, detalles: [] }), /partida/);
+assert.match(impedimentoAprobacion({ ...presupuestoPendiente, precio_venta_neto: 0 }), /mayor que cero/);
+const presupuestoAprobado = presupuestoConAprobacion(presupuestoPendiente, {
+  estado_presupuesto: 'Aprobado', monto_a_cobrar_bruto: 1428,
+});
+assert.equal(presupuestoAprobado.estado, 'Aprobado');
+assert.equal(presupuestoAprobado.monto_total, 1428);
+assert.match(impedimentoAprobacion(presupuestoAprobado), /pendiente/);
+assert.equal(obraVinculada([{ id_presupuesto: null }, { id_presupuesto: '87' }], 87), true);
+assert.equal(obraVinculada([{ id_presupuesto: null }, { id_presupuesto: 88 }], 87), false);
 
 const originalAdapter = apiClient.defaults.adapter;
 const originalSession = useAuthStore.getState().session;

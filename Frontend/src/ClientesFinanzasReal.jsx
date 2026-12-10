@@ -1,5 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { puedeAprobarPresupuestos, rolDesdeSesion } from "./access.js";
+import { useAuthStore } from "./stores/useAuthStore.js";
+import { impedimentoAprobacion, presupuestoConAprobacion } from "./presupuestos.js";
 import FinanzasCobrosReal from "./FinanzasCobrosReal";
 import CotizadorInteligente from "./components/obras/CotizadorInteligente";
 import { apiClient } from "./services/apiClient";
@@ -47,6 +50,8 @@ const vencimientoDefault = () => {
 };
 
 export default function ClientesFinanzasReal() {
+  const rol = useAuthStore((state) => rolDesdeSesion(state.session));
+  const puedeAprobar = puedeAprobarPresupuestos(rol);
   const [params, setParams] = useSearchParams();
   const obraParam = params.get("obra") || "";
   const obraId = Number(obraParam);
@@ -61,11 +66,18 @@ export default function ClientesFinanzasReal() {
   const [clientes, setClientes] = useState(null);
   const [tecnicos, setTecnicos] = useState([]);
   const [cotizadorId, setCotizadorId] = useState(null);
-  const [aprobandoPresupuesto, setAprobandoPresupuesto] = useState(null);
+  const [aprobandoId, setAprobandoId] = useState(null);
+  const [aprobando, setAprobando] = useState(false);
+  const [ultimaAprobacion, setUltimaAprobacion] = useState(null);
+  const aprobacionActiva = useRef(false);
+  const aprobados = useRef(new Map());
+  const consultaActual = useRef(null);
   const [tipoServicioAprob, setTipoServicioAprob] = useState("Mantención");
   const [tecnicoIdAprob, setTecnicoIdAprob] = useState("");
   const [vencimientoAprob, setVencimientoAprob] = useState(vencimientoDefault());
   const [presupuestos, setPresupuestos] = useState(null);
+  const aprobandoPresupuesto = presupuestos?.items.find((p) => p.id === aprobandoId);
+  const requisitoAprobacion = impedimentoAprobacion(aprobandoPresupuesto);
   const [errores, setErrores] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -75,13 +87,16 @@ export default function ClientesFinanzasReal() {
   const [notice, setNotice] = useState("");
   const [formError, setFormError] = useState("");
 
-  const actualizar = useCallback(async () => {
+  const actualizar = useCallback(async (despuesDeAprobar = false) => {
+    const consulta = {};
+    consultaActual.current = consulta;
     setLoading(true);
     const [c, p, t] = await Promise.allSettled([
       getClientes(),
       getPresupuestos(),
       apiClient.get("core/lookups/tecnicos/"),
     ]);
+    if (consultaActual.current !== consulta) return;
     const nextErrors = {};
     if (c.status === "fulfilled") {
       try {
@@ -97,14 +112,24 @@ export default function ClientesFinanzasReal() {
 
     if (p.status === "fulfilled") {
       try {
-        setPresupuestos(asList(p.value));
+        const lista = asList(p.value);
+        setPresupuestos({
+          ...lista,
+          items: lista.items.map((presupuesto) => {
+            const confirmado = aprobados.current.get(presupuesto.id);
+            return confirmado && presupuesto.estado === "Pendiente"
+              ? presupuestoConAprobacion(presupuesto, confirmado)
+              : presupuesto;
+          }),
+        });
       } catch (e) {
-        setPresupuestos(null);
         nextErrors.presupuestos = errorText(e);
       }
     } else {
-      setPresupuestos(null);
       nextErrors.presupuestos = errorText(p.reason);
+    }
+    if (despuesDeAprobar === true && nextErrors.presupuestos) {
+      nextErrors.presupuestos = `La aprobación se guardó, pero falló la recarga. ${nextErrors.presupuestos}`;
     }
 
     if (t.status === "fulfilled" && Array.isArray(t.value?.data)) {
@@ -117,7 +142,19 @@ export default function ClientesFinanzasReal() {
 
   useEffect(() => {
     actualizar();
+    return () => { consultaActual.current = null; };
   }, [actualizar]);
+
+  const reemplazarPresupuesto = useCallback((actualizado) => {
+    const confirmado = aprobados.current.get(actualizado.id);
+    const presupuesto = confirmado && actualizado.estado === "Pendiente"
+      ? presupuestoConAprobacion(actualizado, confirmado)
+      : actualizado;
+    setPresupuestos((lista) => lista && ({
+      ...lista,
+      items: lista.items.map((p) => p.id === presupuesto.id ? presupuesto : p),
+    }));
+  }, []);
 
   const lookup = useMemo(
     () => new Map((clientes?.items || []).map((c) => [Number(c.id), c.razon_social])),
@@ -230,7 +267,9 @@ export default function ClientesFinanzasReal() {
   }
 
   function abrirAprobacion(presupuesto) {
-    setAprobandoPresupuesto(presupuesto);
+    if (!puedeAprobar || aprobacionActiva.current || loading || errores.presupuestos ||
+        impedimentoAprobacion(presupuesto)) return;
+    setAprobandoId(presupuesto.id);
     setTipoServicioAprob("Mantención");
     setTecnicoIdAprob("");
     setVencimientoAprob(vencimientoDefault());
@@ -238,33 +277,52 @@ export default function ClientesFinanzasReal() {
     setNotice("");
   }
 
-  async function confirmarAprobacion(e) {
-    e.preventDefault();
-    if (!aprobandoPresupuesto || saving || editingId != null) return;
-    setEditingId(aprobandoPresupuesto.id);
+  async function aprobarPresupuesto(presupuesto, datos, confirmar) {
+    if (aprobacionActiva.current || aprobados.current.has(presupuesto.id)) return null;
+    if (!puedeAprobarPresupuestos(rolDesdeSesion(useAuthStore.getState().session))) {
+      throw new Error("Tu perfil no tiene permiso para aprobar presupuestos.");
+    }
+    const requisito = impedimentoAprobacion(presupuesto);
+    if (requisito) throw new Error(requisito);
+    if (!datos.tipo_servicio || datos.tipo_servicio.length > 100) {
+      throw new Error("Indica un tipo de servicio de hasta 100 caracteres.");
+    }
+    if (confirmar && !confirmar()) return null;
+    aprobacionActiva.current = true;
+    setAprobando(true);
     setNotice("");
     setFormError("");
     try {
-      const res = await aprobarPresupuestoYGenerarCuenta(aprobandoPresupuesto.id, {
-        tipo_servicio: tipoServicioAprob.trim() || "Mantención",
+      const resultado = await aprobarPresupuestoYGenerarCuenta(presupuesto.id, datos);
+      aprobados.current.set(presupuesto.id, resultado);
+      setUltimaAprobacion(resultado);
+      reemplazarPresupuesto(presupuestoConAprobacion(presupuesto, resultado));
+      await actualizar(true);
+      return resultado;
+    } finally {
+      aprobacionActiva.current = false;
+      setAprobando(false);
+    }
+  }
+
+  async function confirmarAprobacion(e) {
+    e.preventDefault();
+    if (!aprobandoPresupuesto || !puedeAprobar || aprobando || loading || errores.presupuestos ||
+        requisitoAprobacion || saving || editingId != null) return;
+    try {
+      const resultado = await aprobarPresupuesto(aprobandoPresupuesto, {
+        tipo_servicio: tipoServicioAprob.trim(),
         tecnico_id: tecnicoIdAprob ? Number(tecnicoIdAprob) : null,
         fecha_vencimiento_cuenta: vencimientoAprob || null,
       });
-      setNotice(
-        res?.mensaje ||
-          `Presupuesto #${aprobandoPresupuesto.id} aprobado. Se generó la Obra y su cuenta por cobrar.`
-      );
-      setAprobandoPresupuesto(null);
-      await actualizar();
+      if (resultado) setAprobandoId(null);
     } catch (err) {
-      setFormError(errorText(err));
-    } finally {
-      setEditingId(null);
+      setFormError(`No se pudo aprobar el presupuesto. ${errorText(err)}`);
     }
   }
 
   async function rechazarPresupuesto(id) {
-    if (saving || editingId != null) return;
+    if (saving || editingId != null || aprobacionActiva.current || loading || errores.presupuestos) return;
     if (!window.confirm(`¿Cambiar el presupuesto #${id} a Rechazado?`)) return;
     setEditingId(id);
     setNotice("");
@@ -323,6 +381,14 @@ export default function ClientesFinanzasReal() {
       {pestana !== "cobros" && notice && (
         <div className="success-banner" role="status">
           {notice}
+        </div>
+      )}
+      {ultimaAprobacion && (
+        <div className="success-banner" role="status">
+          Presupuesto #{ultimaAprobacion.presupuesto_id} aprobado. Se generó la obra #{ultimaAprobacion.obra_id}
+          {" "}y la cuenta por cobrar #{ultimaAprobacion.cuenta_obra_id}.
+          {" "}<Link to={`/works?obra=${ultimaAprobacion.obra_id}`}>Ver obra</Link>
+          {" · "}<Link to={`/finance?tab=cobros&obra=${ultimaAprobacion.obra_id}`}>Ver cuenta por cobrar</Link>
         </div>
       )}
       {pestana !== "cobros" && formError && (
@@ -553,7 +619,7 @@ export default function ClientesFinanzasReal() {
               </form>
             )}
 
-            {aprobandoPresupuesto && (
+            {puedeAprobar && aprobandoPresupuesto?.estado === "Pendiente" && (
               <form
                 onSubmit={confirmarAprobacion}
                 className="card"
@@ -569,6 +635,7 @@ export default function ClientesFinanzasReal() {
                   Esta acción creará la Obra en ejecución y su Cuenta por Cobrar por{" "}
                   <strong>{money(aprobandoPresupuesto.monto_total)}</strong>.
                 </p>
+                {requisitoAprobacion && <p className="helper">{requisitoAprobacion}</p>}
                 <div className="form-grid">
                   <div className="form-field">
                     <label>Tipo de servicio *</label>
@@ -614,13 +681,13 @@ export default function ClientesFinanzasReal() {
                   <button
                     className="btn ghost"
                     type="button"
-                    disabled={editingId != null}
-                    onClick={() => setAprobandoPresupuesto(null)}
+                    disabled={aprobando}
+                    onClick={() => setAprobandoId(null)}
                   >
                     Cancelar
                   </button>
-                  <button className="btn primary" type="submit" disabled={editingId != null}>
-                    {editingId != null ? "Aprobando..." : "Confirmar aprobación"}
+                  <button className="btn primary" type="submit" disabled={aprobando || loading || !!errores.presupuestos || !!requisitoAprobacion || saving || editingId != null}>
+                    {aprobando ? "Aprobando..." : "Confirmar aprobación"}
                   </button>
                 </div>
               </form>
@@ -664,18 +731,20 @@ export default function ClientesFinanzasReal() {
                           </button>
                           {p.estado === "Pendiente" ? (
                             <div className="top-actions">
+                              {puedeAprobar && (
+                                <button
+                                  className="btn ghost"
+                                  type="button"
+                                  disabled={aprobando || loading || !!errores.presupuestos || !!impedimentoAprobacion(p) || editingId != null || saving}
+                                  onClick={() => abrirAprobacion(p)}
+                                >
+                                  Aprobar
+                                </button>
+                              )}
                               <button
                                 className="btn ghost"
                                 type="button"
-                                disabled={editingId != null || saving}
-                                onClick={() => abrirAprobacion(p)}
-                              >
-                                Aprobar
-                              </button>
-                              <button
-                                className="btn ghost"
-                                type="button"
-                                disabled={editingId != null || saving}
+                                disabled={aprobando || loading || !!errores.presupuestos || editingId != null || saving}
                                 onClick={() => rechazarPresupuesto(p.id)}
                               >
                                 Rechazar
@@ -683,6 +752,9 @@ export default function ClientesFinanzasReal() {
                             </div>
                           ) : (
                             "—"
+                          )}
+                          {puedeAprobar && p.estado === "Pendiente" && impedimentoAprobacion(p) && (
+                            <p className="helper">{impedimentoAprobacion(p)}</p>
                           )}
                         </td>
                       </tr>
@@ -703,7 +775,14 @@ export default function ClientesFinanzasReal() {
           {cotizadorId != null &&
             presupuestosFiltrados.some((p) => Number(p.id) === Number(cotizadorId)) && (
               <div className="card omega-cf-cotizador">
-                <CotizadorInteligente key={cotizadorId} presupuestoId={cotizadorId} />
+                <CotizadorInteligente
+                  key={cotizadorId}
+                  presupuestoId={cotizadorId}
+                  onAprobar={puedeAprobar ? aprobarPresupuesto : undefined}
+                  aprobando={aprobando}
+                  aprobacionConfirmada={aprobados.current.get(cotizadorId)}
+                  onPresupuestoActualizado={reemplazarPresupuesto}
+                />
               </div>
             )}
         </section>
@@ -715,7 +794,13 @@ export default function ClientesFinanzasReal() {
           role="tabpanel"
           aria-labelledby="omega-cf-tab-cobros"
         >
-          <FinanzasCobrosReal key={obraInicial ?? "cobros"} obraInicial={obraInicial} />
+          <FinanzasCobrosReal
+            key={obraInicial ?? "cobros"}
+            obraInicial={obraInicial}
+            onAprobar={puedeAprobar ? aprobarPresupuesto : undefined}
+            aprobando={aprobando}
+            ultimaAprobacion={ultimaAprobacion}
+          />
         </section>
       )}
     </div>

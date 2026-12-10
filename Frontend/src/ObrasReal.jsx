@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { puedeGestionarPagos, rolDesdeSesion } from "./access.js";
+import { obraVinculada } from "./presupuestos.js";
 import { Stat } from "./ui";
 import { money } from "./data";
 import ObrasOperaciones from "./ObrasOperaciones";
@@ -61,6 +62,10 @@ function estadoClase(estado) {
 
 export default function ObrasReal() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const obraParam = params.get("obra") || "";
+  const idRuta = Number(obraParam);
+  const obraSolicitada = /^\d+$/.test(obraParam) && Number.isSafeInteger(idRuta) && idRuta > 0 ? idRuta : null;
   const sesion = useAuthStore((s) => s.session);
   const rolActual = sesion?.nombre_rol || sesion?.claims?.nombre_rol || "";
   const puedeEditar = ROLES_EDITOR.includes(rolActual);
@@ -72,11 +77,13 @@ export default function ObrasReal() {
   const [erroresCarga, setErroresCarga] = useState({});
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
+  const registrandoObra = useRef(false);
   const [formError, setFormError] = useState("");
+  const [requisitosPendientes, setRequisitosPendientes] = useState([]);
   const [aviso, setAviso] = useState("");
   const [mostrarNuevo, setMostrarNuevo] = useState(false);
   const [clienteNuevo, setClienteNuevo] = useState("");
-  const [obraSeleccionadaId, setObraSeleccionadaId] = useState(null);
+  const [obraSeleccionadaId, setObraSeleccionadaId] = useState(obraSolicitada);
   const [tecnicoEdicion, setTecnicoEdicion] = useState("");
   const [estadoDestino, setEstadoDestino] = useState("");
   const [busqueda, setBusqueda] = useState("");
@@ -110,6 +117,12 @@ export default function ObrasReal() {
   useEffect(() => {
     cargarTodo();
   }, [cargarTodo]);
+
+  useEffect(() => {
+    if (obraSolicitada === null) return;
+    setObraSeleccionadaId(obraSolicitada);
+    setPestanaDetalle(puedeEditar ? "resumen" : "operacion");
+  }, [obraSolicitada, puedeEditar]);
 
   const clientesPorId = useMemo(
     () => new Map((clientes?.items || []).map((c) => [Number(c.id), c])),
@@ -153,13 +166,17 @@ export default function ObrasReal() {
   const enProceso = listaObras.filter((o) => o.estado === "En proceso").length;
   const finalizadas = listaObras.filter((o) => o.estado === "Finalizada").length;
   const sinTecnico = listaObras.filter((o) => !o.id_tecnico).length;
-  const presupuestosElegibles = (presupuestos?.items || []).filter(
-    (p) => p.estado === "Aprobado" && Number(p.id_cliente) === Number(clienteNuevo)
-  );
+  const asociacionesVerificables = !cargando && obras?.total === listaObras.length && !!presupuestos;
+  const presupuestosElegibles = asociacionesVerificables
+    ? presupuestos.items.filter((p) =>
+        p.estado === "Aprobado" && Number(p.id_cliente) === Number(clienteNuevo) &&
+        !obraVinculada(listaObras, p.id)
+      )
+    : [];
 
   async function crearNuevaObra(event) {
     event.preventDefault();
-    if (guardando || !puedeEditar) return;
+    if (registrandoObra.current || guardando || !puedeEditar) return;
     const datos = new FormData(event.currentTarget);
     const cliente = Number(datos.get("id_cliente"));
     const tipo = String(datos.get("tipo_servicio") || "").trim();
@@ -183,12 +200,25 @@ export default function ObrasReal() {
         setFormError("El presupuesto debe estar aprobado y pertenecer al mismo cliente.");
         return;
       }
+      if (!asociacionesVerificables || obraVinculada(listaObras, presupuesto)) {
+        setFormError("El presupuesto seleccionado ya tiene una obra o su disponibilidad no se pudo verificar.");
+        return;
+      }
     }
 
+    registrandoObra.current = true;
     setGuardando(true);
     setFormError("");
     setAviso("");
     try {
+      if (presupuesto !== null) {
+        const actuales = getLista(await getObras());
+        setObras(actuales);
+        if (actuales.total !== actuales.items.length || obraVinculada(actuales.items, presupuesto)) {
+          setFormError("El presupuesto seleccionado ya tiene una obra o su disponibilidad no se pudo verificar.");
+          return;
+        }
+      }
       const nueva = await createObra({
         id_cliente: cliente,
         id_tecnico: tecnico,
@@ -208,6 +238,7 @@ export default function ObrasReal() {
     } catch (error) {
       setFormError(mensajeError(error));
     } finally {
+      registrandoObra.current = false;
       setGuardando(false);
     }
   }
@@ -247,13 +278,19 @@ export default function ObrasReal() {
     }
     setGuardando(true);
     setFormError("");
+    setRequisitosPendientes([]);
     setAviso("");
     try {
       await updateObra(obraElegida.id, { estado: estadoDestino });
       setAviso(`Obra #${obraElegida.id}: nuevo estado "${estadoDestino}".`);
       await cargarTodo();
     } catch (error) {
-      setFormError(mensajeError(error));
+      const requisitos = error?.response?.data?.errores;
+      if (error?.response?.status === 422 && Array.isArray(requisitos) && requisitos.length) {
+        setRequisitosPendientes(requisitos);
+      } else {
+        setFormError(mensajeError(error));
+      }
     } finally {
       setGuardando(false);
     }
@@ -263,6 +300,7 @@ export default function ObrasReal() {
     setPestanaDetalle(puedeEditar ? "resumen" : "operacion");
     setObraSeleccionadaId(obra.id);
     setFormError("");
+    setRequisitosPendientes([]);
     setAviso("");
   }
 
@@ -327,6 +365,9 @@ export default function ObrasReal() {
         <p className="helper" role="status">
           Cargando información...
         </p>
+      )}
+      {!cargando && obras && obraSolicitada !== null && obraSeleccionadaId === obraSolicitada && !obraElegida && (
+        <p className="helper" role="status">La obra #{obraSolicitada} no está disponible en el listado.</p>
       )}
 
       <div className="stat-grid">
@@ -426,6 +467,7 @@ export default function ObrasReal() {
                   className="form-control"
                   name="id_presupuesto"
                   defaultValue=""
+                  disabled={!asociacionesVerificables}
                 >
                   <option value="">Sin presupuesto asociado</option>
                   {presupuestosElegibles.map((p) => (
@@ -434,6 +476,12 @@ export default function ObrasReal() {
                     </option>
                   ))}
                 </select>
+                {!cargando && !asociacionesVerificables && (
+                  <p className="helper">No se pudieron verificar los presupuestos disponibles. Puedes registrar la obra sin presupuesto.</p>
+                )}
+                {asociacionesVerificables && clienteNuevo && !presupuestosElegibles.length && (
+                  <p className="helper">Este cliente no tiene presupuestos aprobados sin obra asociada.</p>
+                )}
               </div>
             </div>
             {!clientes?.items.length && (
@@ -671,7 +719,10 @@ export default function ObrasReal() {
                         id="obra-edit-estado"
                         className="form-control"
                         value={estadoDestino}
-                        onChange={(e) => setEstadoDestino(e.target.value)}
+                        onChange={(e) => {
+                          setEstadoDestino(e.target.value);
+                          setRequisitosPendientes([]);
+                        }}
                       >
                         {ESTADOS.map((e) => (
                           <option key={e} value={e}>
@@ -687,6 +738,14 @@ export default function ObrasReal() {
                     >
                       {guardando ? "Guardando..." : "Cambiar estado"}
                     </button>
+                    {requisitosPendientes.length > 0 && (
+                      <div role="alert" className="error-banner" style={{ marginTop: 12 }}>
+                        No se pudo finalizar la obra. Completa estos requisitos:
+                        <ul>
+                          {requisitosPendientes.map((requisito) => <li key={requisito}>{requisito}</li>)}
+                        </ul>
+                      </div>
+                    )}
                   </form>
                 </div>
               </div>

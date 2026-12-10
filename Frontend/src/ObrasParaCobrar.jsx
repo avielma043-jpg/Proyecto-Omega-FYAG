@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from './services/apiClient';
 import { money } from './data';
 import { getClientes, getPresupuestos } from './services/finanzasApi';
-import { aprobarPresupuestoYGenerarCuenta } from './services/obrasCobranzaApi';
+import { impedimentoAprobacion } from './presupuestos.js';
 import './obras-cobranza.css';
 
 const vencimientoDefault = () => {
@@ -25,41 +25,47 @@ function mensajeError(e) {
   return e?.message || 'No fue posible completar la operación.';
 }
 
-export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
+export default function ObrasParaCobrar({ onAprobar, aprobando, ultimaAprobacion, refreshTick = 0 }) {
   const [presupuestos, setPresupuestos] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
   const [cargando, setCargando] = useState(true);
-  const [guardando, setGuardando] = useState(false);
+  const consultaActual = useRef(null);
   const [seleccion, setSeleccion] = useState(null);
   const [tipoServicio, setTipoServicio] = useState('Mantención');
   const [tecnicoId, setTecnicoId] = useState('');
   const [fechaVencimiento, setFechaVencimiento] = useState(vencimientoDefault());
   const [error, setError] = useState('');
-  const [aviso, setAviso] = useState('');
+  const [errorCarga, setErrorCarga] = useState('');
 
   const cargar = useCallback(async () => {
+    const consulta = {};
+    consultaActual.current = consulta;
     setCargando(true);
+    setErrorCarga('');
     try {
       const [pres, clis, tecResp] = await Promise.all([
         getPresupuestos(),
         getClientes(),
         apiClient.get('core/lookups/tecnicos/').catch(() => ({ data: [] })),
       ]);
-      setPresupuestos(Array.isArray(pres) ? pres : []);
+      if (consultaActual.current !== consulta) return;
+      const lista = Array.isArray(pres) ? pres : pres?.results;
+      if (!Array.isArray(lista)) throw new Error('El servidor devolvió un listado de presupuestos incompleto.');
+      setPresupuestos(lista);
       setClientes(Array.isArray(clis) ? clis : []);
       setTecnicos(Array.isArray(tecResp?.data) ? tecResp.data : []);
-      setError('');
     } catch (e) {
-      setError(mensajeError(e));
+      if (consultaActual.current === consulta) setErrorCarga(mensajeError(e));
     } finally {
-      setCargando(false);
+      if (consultaActual.current === consulta) setCargando(false);
     }
   }, []);
 
   useEffect(() => {
     cargar();
-  }, [cargar, refreshTick]);
+    return () => { consultaActual.current = null; };
+  }, [cargar, refreshTick, ultimaAprobacion]);
 
   const clientesMap = useMemo(
     () => new Map(clientes.map((c) => [Number(c.id), c.razon_social])),
@@ -67,49 +73,35 @@ export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
   );
 
   const pendientes = useMemo(
-    () => presupuestos.filter((p) => p.estado === 'Pendiente'),
-    [presupuestos]
+    () => presupuestos.filter((p) => p.estado === 'Pendiente' && p.id !== ultimaAprobacion?.presupuesto_id),
+    [presupuestos, ultimaAprobacion]
   );
 
   const elegido = pendientes.find((p) => Number(p.id) === Number(seleccion)) || null;
+  const requisitoAprobacion = impedimentoAprobacion(elegido);
 
   function preparar(pres) {
+    if (aprobando || cargando || errorCarga || impedimentoAprobacion(pres)) return;
     setSeleccion(pres.id);
     setTipoServicio('Mantención');
     setTecnicoId('');
     setFechaVencimiento(vencimientoDefault());
     setError('');
-    setAviso('');
   }
 
   async function aprobar(event) {
     event.preventDefault();
-    if (!elegido || guardando) return;
-    if (!tipoServicio.trim()) {
-      setError('Debes indicar el tipo de servicio de la obra.');
-      return;
-    }
-
-    setGuardando(true);
+    if (!elegido || aprobando || cargando || errorCarga || requisitoAprobacion) return;
     setError('');
-    setAviso('');
     try {
-      const res = await aprobarPresupuestoYGenerarCuenta(elegido.id, {
+      const resultado = await onAprobar(elegido, {
         tipo_servicio: tipoServicio.trim(),
         tecnico_id: tecnicoId ? Number(tecnicoId) : null,
         fecha_vencimiento_cuenta: fechaVencimiento || null,
       });
-      setAviso(
-        res?.mensaje ||
-          `Presupuesto #${elegido.id} aprobado. Se generó la Obra y su cuenta por cobrar.`
-      );
-      setSeleccion(null);
-      await cargar();
-      if (onRegistrado) await onRegistrado();
+      if (resultado) setSeleccion(null);
     } catch (e) {
-      setError(mensajeError(e));
-    } finally {
-      setGuardando(false);
+      setError(`No se pudo aprobar el presupuesto. ${mensajeError(e)}`);
     }
   }
 
@@ -146,13 +138,13 @@ export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
           {error}
         </div>
       )}
-      {aviso && (
-        <div role="status" className="success-banner oc-alerta">
-          {aviso}
+      {errorCarga && (
+        <div role="alert" className="error-banner oc-alerta">
+          No se pudo actualizar el listado de presupuestos pendientes. {errorCarga}
         </div>
       )}
 
-      {!cargando && pendientes.length === 0 && (
+      {!cargando && !errorCarga && pendientes.length === 0 && (
         <p className="helper">No hay presupuestos pendientes de aprobación.</p>
       )}
 
@@ -181,11 +173,12 @@ export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
                     <button
                       type="button"
                       className="btn primary tiny"
-                      disabled={guardando}
+                      disabled={aprobando || cargando || !!errorCarga || !!impedimentoAprobacion(p)}
                       onClick={() => preparar(p)}
                     >
                       {Number(seleccion) === Number(p.id) ? 'Seleccionado' : 'Aprobar y abrir cuenta'}
                     </button>
+                    {impedimentoAprobacion(p) && <p className="helper">{impedimentoAprobacion(p)}</p>}
                   </td>
                 </tr>
               ))}
@@ -248,13 +241,13 @@ export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
             <button
               type="button"
               className="btn ghost"
-              disabled={guardando}
+              disabled={aprobando}
               onClick={() => setSeleccion(null)}
             >
               Cancelar
             </button>
-            <button className="btn primary" disabled={guardando} type="submit">
-              {guardando ? 'Aprobando...' : 'Confirmar aprobación y crear cuenta'}
+            <button className="btn primary" disabled={aprobando || cargando || !!errorCarga || !!requisitoAprobacion} type="submit">
+              {aprobando ? 'Aprobando...' : 'Confirmar aprobación y crear cuenta'}
             </button>
           </div>
         </form>
