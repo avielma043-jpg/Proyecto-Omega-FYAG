@@ -1,26 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { SessionError } from "../../services/apiClient.js";
-import { getAlertasVencimiento, HORIZONTE_VENCIMIENTOS } from "../../services/alertasVencimientoApi.js";
+import { Link } from "react-router-dom";
+import { HORIZONTE_VENCIMIENTOS } from "../../services/alertasVencimientoApi.js";
 import "./widget-vencimientos.css";
 
 const pesos = (valor) =>
   `$${valor.toLocaleString("es-CL", { maximumFractionDigits: 0 })}`;
 
-function mostrarError(error) {
-  if (error instanceof SessionError) return error.message;
-  if (error?.response?.status === 403) return "No tienes permisos para consultar las alertas financieras.";
-  if (error?.response?.status >= 500) {
-    return "El servidor no pudo cargar los vencimientos. Vuelve a intentarlo.";
-  }
-  if (error?.isAxiosError && !error.response) {
-    return "No se pudo conectar para consultar los vencimientos. Revisa tu conexión y vuelve a intentarlo.";
-  }
-  const detail = error?.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  return (!error?.isAxiosError && error?.message) || "No fue posible cargar los vencimientos.";
-}
-
-function TablaAlertas({ grupo, titulo, destino, go }) {
+function TablaAlertas({ grupo, titulo, destino }) {
   const [mostrarTodos, setMostrarTodos] = useState(false);
   useEffect(() => setMostrarTodos(false), [grupo]);
   const elementos = grupo.items;
@@ -30,9 +16,7 @@ function TablaAlertas({ grupo, titulo, destino, go }) {
     <section className="omega-due-group">
       <div className="omega-due-head">
         <h4>{titulo}</h4>
-        <button className="btn ghost sm" type="button" onClick={() => go(destino)}>
-          Ir a {destino === "purchases" ? "Compras" : "Finanzas"}
-        </button>
+        <Link className="btn ghost sm" to={destino.ruta}>{destino.etiqueta}</Link>
       </div>
       {elementos.length > 0 && (
         <div className="omega-due-stats">
@@ -87,34 +71,7 @@ function TablaAlertas({ grupo, titulo, destino, go }) {
   );
 }
 
-export default function WidgetVencimientos({ go = () => {} }) {
-  const [revision, setRevision] = useState(0);
-  const [data, setData] = useState(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let activo = true;
-    setLoading(true);
-    setError("");
-    getAlertasVencimiento()
-      .then((respuesta) => {
-        if (activo) setData(respuesta);
-      })
-      .catch((err) => {
-        if (activo) {
-          setError(mostrarError(err));
-          setData(null);
-        }
-      })
-      .finally(() => {
-        if (activo) setLoading(false);
-      });
-    return () => {
-      activo = false;
-    };
-  }, [revision]);
-
+export default function WidgetVencimientos({ data, error, loading }) {
   return (
     <section className="card omega-due" aria-label="Alertas financieras">
       <div className="omega-due-heading">
@@ -123,16 +80,6 @@ export default function WidgetVencimientos({ go = () => {} }) {
           <p className="helper">
             Saldos pendientes vencidos, con vencimiento hoy o en los próximos {HORIZONTE_VENCIMIENTOS} días.
           </p>
-        </div>
-        <div className="omega-due-controls">
-          <button
-            className="btn subtle sm"
-            type="button"
-            disabled={loading}
-            onClick={() => setRevision((r) => r + 1)}
-          >
-            {loading ? "Cargando..." : "Actualizar"}
-          </button>
         </div>
       </div>
       {error && (
@@ -152,18 +99,16 @@ export default function WidgetVencimientos({ go = () => {} }) {
             <TablaAlertas
               grupo={data.cobrar}
               titulo="Por cobrar · Clientes"
-              destino="finance"
-              go={go}
+              destino={{ ruta: "/finance?tab=cobros", etiqueta: "Ir a Cobranzas" }}
             />
             <TablaAlertas
               grupo={data.pagar}
               titulo="Por pagar · Proveedores"
-              destino="purchases"
-              go={go}
+              destino={{ ruta: "/purchases?tab=pagos", etiqueta: "Ir a Pagos" }}
             />
           </div>
           <p className="helper">
-            Solo perfiles financieros autorizados. Los importes son saldos de documentos, no utilidad de la empresa.
+            Los importes de esta sección corresponden a las cuentas con alerta.
           </p>
         </>
       )}

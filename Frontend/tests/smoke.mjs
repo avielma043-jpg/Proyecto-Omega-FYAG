@@ -7,9 +7,29 @@ import { puedeAccederModulo, puedeAprobarPresupuestos, puedeEditarUsuario, puede
 import { mensajePago, validarCuentaPago } from '../src/services/contratoPagos.js';
 import { impedimentoAprobacion, obraVinculada, presupuestoConAprobacion } from '../src/presupuestos.js';
 import { datosReversa, interpretarCardex, movimientoReversible, originalesReversados } from '../src/cardex.js';
+import { consultarCobrosDashboard, contarPresupuestosPendientes, estadosDashboard, montoDashboard, permisosDashboard, sumarPagosRegistrados } from '../src/dashboard.js';
 import { createContacto, deleteContacto, getContactos, updateContacto } from '../src/services/contactosApi.js';
 
 const demo = seed();
+assert.deepEqual(ROLES.filter((role) => permisosDashboard(role).finanzas), ['Administrador General', 'Administración / Finanzas']);
+assert.deepEqual(ROLES.filter((role) => permisosDashboard(role).presupuestos), ['Administrador General', 'Administración / Finanzas', 'Supervisor de Obras']);
+assert.equal(permisosDashboard('Técnico en Terreno').habilitado, false);
+assert.equal(permisosDashboard(null).habilitado, false);
+assert.equal(montoDashboard(null), null);
+assert.equal(sumarPagosRegistrados([], 'total_pagado'), null);
+assert.equal(sumarPagosRegistrados([{ total_pagado: 0 }], 'total_pagado'), 0);
+assert.throws(() => sumarPagosRegistrados([{}], 'total_pagado'), /datos incompletos/);
+assert.equal(contarPresupuestosPendientes([{ estado: 'Pendiente' }, { estado: 'Aprobado' }]), 1);
+assert.throws(() => contarPresupuestosPendientes({ results: [], count: 1, next: '/segunda', previous: null }), /datos incompletos/);
+assert.equal(estadosDashboard({ Finalizada: 2 })['En proceso'], 0);
+const signalDashboard = new AbortController().signal;
+assert.equal(await consultarCobrosDashboard([{ id: 1 }, { id: 2 }], async (id) => {
+  if (id === 2) throw { response: { status: 404 } };
+  return { total_abonado: 25 };
+}, signalDashboard), 25);
+await assert.rejects(consultarCobrosDashboard([{ id: 1 }], async () => {
+  throw new Error('Consulta fallida');
+}, signalDashboard), /Consulta fallida/);
 assert.equal(demo.items.length, 8);
 assert.equal(demo.works.length, 3);
 assert.equal(demo.movements.length, 3);

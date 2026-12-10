@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   getProveedores,
   createProveedor,
@@ -52,7 +53,9 @@ function crearLineaFactura(uid) {
 
 export default function PurchasesReal() {
   const rol = useAuthStore((state) => rolDesdeSesion(state.session));
-  const [seccionCompras, setSeccionCompras] = useState("documentos");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab");
+  const seccionCompras = ["pagos", "proveedores"].includes(tab) ? tab : "documentos";
   const [buscarProveedor, setBuscarProveedor] = useState("");
   const [buscarDocumento, setBuscarDocumento] = useState("");
   const [proveedores, setProveedores] = useState([]);
@@ -330,7 +333,7 @@ export default function PurchasesReal() {
             className="omega-compras-tab"
             aria-selected={seccionCompras === clave}
             onClick={() => {
-              setSeccionCompras(clave);
+              setParams({ tab: clave });
               setError("");
               setSuccess("");
               if (clave === "documentos" || clave === "pagos") {

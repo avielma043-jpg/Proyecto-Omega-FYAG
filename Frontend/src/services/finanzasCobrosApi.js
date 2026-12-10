@@ -1,9 +1,9 @@
 import { apiClient } from "./apiClient";
 import { validarCuentaPago } from "./contratoPagos.js";
 
-export async function getCuentaYPagosObra(obraId) {
+export async function getCuentaYPagosObra(obraId, signal) {
   const { data } = await apiClient.get(
-    `obras/${encodeURIComponent(obraId)}/pagos/`
+    `obras/${encodeURIComponent(obraId)}/pagos/`, { signal }
   );
   return validarCuentaPago(data, obraId, "obra_id", ["monto_total", "total_abonado", "saldo_pendiente"]);
 }

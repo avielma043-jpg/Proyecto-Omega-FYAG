@@ -43,6 +43,7 @@ export async function getAlertasVencimiento() {
 
   return {
     fecha_corte: data.fecha_corte,
+    resumen_global: data.resumen_global,
     cobrar: agruparAlertas(data.cuentas_por_cobrar_alerta, (alerta) => ({
       id: alerta.cuenta_id,
       referencia: `Obra #${alerta.obra_id}`,
