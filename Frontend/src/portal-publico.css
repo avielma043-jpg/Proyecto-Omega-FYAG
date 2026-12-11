@@ -14,3 +14,78 @@
 @media(max-width:900px){.fy-portal .fy-ancho{width:calc(100% - 44px)}.fy-menu{display:flex;gap:12px}.fy-cabecera{height:72px}.fy-navegacion{display:none;flex-direction:column;align-items:stretch;position:absolute;left:0;right:0;top:72px;padding:16px 22px 26px;background:#fbffff;box-shadow:0 18px 30px #0023312b}.fy-navegacion.fy-abierta{display:flex}.fy-navegacion>a{font-size:14px;padding:8px}.fy-navegacion .fy-ingreso{border:0;padding-left:8px}.fy-navegacion .fy-pill-nav{justify-content:center;padding:14px}.fy-hero-grid{grid-template-columns:1fr}.fy-hero-texto{padding-bottom:0}.fy-visual{height:380px;max-width:600px;margin:-40px auto 0;width:100%;transform:scale(.86)}.fy-hero h1{max-width:750px}.fy-banda .fy-ancho{flex-wrap:wrap;gap:13px;justify-content:center;padding:20px 0}.fy-servicios,.fy-pasos{grid-template-columns:repeat(2,1fr)}.fy-nosotros-grid{grid-template-columns:1fr 1fr}.fy-cifra{padding-right:30px}.fy-nosotros-texto{padding-left:40px}.fy-contacto-grid{grid-template-columns:1fr}.fy-contacto-intro{max-width:620px}.fy-form-panel{max-width:780px}}
 @media(max-width:600px){.fy-portal .fy-ancho{width:calc(100% - 36px)}.fy-franja{font-size:8px;flex-wrap:wrap;gap:3px}.fy-marca strong{font-size:12px}.fy-marca small{font-size:6.4px}.fy-emblema{width:39px;height:39px;font-size:23px}.fy-hero h1{font-size:clamp(38px,10.5vw,54px)}.fy-hero-texto{padding-top:65px}.fy-hero-texto>p{font-size:14px}.fy-etiqueta{font-size:9px}.fy-acciones{flex-direction:column}.fy-hero-micro{margin-top:40px;font-size:9px}.fy-visual{height:270px;width:500px;left:50%;margin-left:-250px;transform:scale(.62);transform-origin:center center;margin-top:-55px}.fy-seccion{padding-top:70px;padding-bottom:70px}.fy-titulo-fila{display:block;margin-bottom:28px}.fy-titulo-fila>p{margin-top:22px;font-size:13px}.fy-servicios,.fy-pasos{grid-template-columns:1fr}.fy-servicio{min-height:288px}.fy-servicio-icono{height:90px}.fy-nosotros-grid{grid-template-columns:1fr}.fy-cifra{padding:58px 0 35px;border-right:0;border-bottom:1px solid #426474}.fy-cifra>div{font-size:106px}.fy-nosotros-texto{padding:55px 0 65px}.fy-contacto-form{padding:70px 0}.fy-formulario{padding:24px 18px}.fy-form-header{display:block}.fy-form-header span{display:block;margin-top:9px}.fy-campos{grid-template-columns:1fr}.fy-campos .fy-largo{grid-column:auto}.fy-contacto-final .fy-ancho{grid-template-columns:1fr;gap:25px}.fy-contacto-final a{font-size:13px}.fy-pie-grid{grid-template-columns:1fr;gap:27px}.fy-pie-bottom{margin-top:30px}}
 @media(prefers-reduced-motion:reduce){.fy-portal *{transition:none!important;scroll-behavior:auto!important}}
+
+.fy-portal { overflow: clip; }
+.fy-portal :focus-visible { outline-color: #08786f; }
+.fy-hero :focus-visible, .fy-nosotros :focus-visible, .fy-contacto-final :focus-visible, .fy-pie :focus-visible { outline-color: #8ee2d7; }
+.fy-portal [tabindex="-1"] { scroll-margin-top: 100px; }
+.fy-salto {
+  position: fixed;
+  z-index: 101;
+  top: 10px;
+  left: 10px;
+  transform: translateY(calc(-100% - 16px));
+  padding: 12px 16px;
+  background: #fff;
+  color: var(--fytinta);
+}
+.fy-salto:focus { transform: none; }
+.fy-hero-grid { min-height: 505px; }
+.fy-hero .fy-etiqueta { color: #92e6d9; margin-bottom: 16px; letter-spacing: .07em; }
+.fy-hero h1 { max-width: 14ch; font-size: clamp(40px, 5vw, 68px); }
+.fy-servicio { min-height: 265px; border-radius: 6px; }
+.fy-servicio-icono { place-items: center start; font-size: 44px; height: 58px; }
+.fy-servicio p, .fy-pasos p { color: #47636e; font-size: 14px; }
+.fy-servicio > a { align-items: center; min-height: 44px; padding: 8px 0 0; }
+.fy-nosotros-grid { grid-template-columns: 3fr 2fr; min-height: auto; gap: clamp(24px, 6vw, 86px); padding-block: 64px; }
+.fy-nosotros-texto { padding: 0; }
+.fy-sectores { border-left: 1px solid #496c78; padding-left: 28px; }
+.fy-sectores h3 { margin-top: 0; font-size: 17px; }
+.fy-sectores ul { margin: 0; padding-left: 20px; line-height: 1.9; color: #c4dce0; }
+.fy-pasos { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; counter-reset: pasos; list-style: none; }
+.fy-pasos li { counter-increment: pasos; border-top: 3px solid #145369; background: #fff; padding: 22px 24px; }
+.fy-pasos li::before { content: counter(pasos); display: grid; place-items: center; width: 32px; height: 32px; background: #e7f1f1; border-radius: 50%; color: #115467; font-weight: 800; }
+.fy-pasos h3 { margin: 14px 0 8px; }
+.fy-contacto-intro > p { margin: 16px 0; color: #42636d; }
+.fy-contacto-intro .fy-aclaracion { margin: 22px 0 0; color: #42636d; font-size: 13px; }
+.fy-form-panel { min-width: 0; border-radius: 8px; }
+.fy-form-header h3 { margin: 0; font-size: 18px; }
+.fy-form-header span { font-size: 12px; color: #47636e; }
+.fy-formulario fieldset { min-inline-size: 0; padding: 0; margin: 0; border: 0; }
+.fy-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fy-campos label, .fy-autorizacion { font-size: 14px; }
+.fy-campos input, .fy-campos select, .fy-campos textarea { font-size: 16px; min-width: 0; }
+.fy-campos small { color: #47636e; font-weight: 400; line-height: 1.5; }
+.fy-formulario .fy-error-campo { color: #9b2532; font-size: 13px; }
+.fy-formulario [aria-invalid="true"] { border-color: #a53642; }
+.fy-datos-opcionales summary { min-height: 44px; padding-block: 12px; cursor: pointer; color: #125d61; font-weight: 700; }
+.fy-datos-opcionales label { margin-top: 6px; }
+.fy-autorizacion { align-items: center; min-height: 44px; }
+.fy-autorizacion input { width: 19px; height: 19px; }
+.fy-enviando { color: #31515f; font-size: 14px; margin: 4px 0 0; }
+.fy-ok { min-height: 0; padding: clamp(24px, 6vw, 54px); }
+.fy-ok .fy-folio { background: #e2f8f1; color: #0b554e; padding: 10px 16px; margin: 18px 0 0; font-size: 21px; }
+.fy-contacto-final a, .fy-pie-grid a { overflow-wrap: anywhere; }
+.fy-pie .fy-ingreso { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 900px) {
+  .fy-navegacion > a { display: flex; align-items: center; min-height: 44px; }
+  .fy-menu { min-height: 44px; align-items: center; }
+  .fy-hero-grid { min-height: auto; }
+  .fy-hero-texto { padding-top: 48px; }
+  .fy-visual { margin-top: 0; }
+  .fy-contacto-grid { gap: 24px; }
+}
+
+@media (max-width: 600px) {
+  .fy-portal [tabindex="-1"] { scroll-margin-top: 84px; }
+  .fy-menu { gap: 6px; padding-inline: 8px; white-space: nowrap; }
+  .fy-hero h1 { font-size: clamp(36px, 10vw, 52px); }
+  .fy-acciones { margin-top: 24px; }
+  .fy-visual { margin-top: -30px; }
+  .fy-seccion, .fy-contacto-form, .fy-contacto-final { padding-block: 48px; }
+  .fy-servicio { min-height: 0; }
+  .fy-nosotros-grid { grid-template-columns: 1fr; padding-block: 48px; }
+  .fy-sectores { border-left: 0; border-top: 1px solid #496c78; padding: 18px 0 0; }
+  .fy-campos, .fy-pasos { grid-template-columns: minmax(0, 1fr); }
+}

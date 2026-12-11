@@ -1,81 +1,175 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useMatch } from 'react-router-dom';
+import FormularioSolicitudPublica from './FormularioSolicitudPublica.jsx';
 import './portal-publico.css';
 
-const SOLUCIONES = [
-  ['01','Refrigeración industrial','Diseño, ejecución y atención de sistemas de frío para conservación y almacenamiento.','❄'],
-  ['02','Mantenimiento técnico','Diagnóstico, mantención preventiva y servicio especializado para instalaciones.','⚙'],
-  ['03','Procesos agroindustriales','Proyectos de control de temperatura y soluciones para distintos procesos productivos.','◈'],
-  ['04','Climatización','Instalación y asistencia para equipos de climatización en diferentes espacios.','≈'],
+const servicios = [
+  { titulo: 'Refrigeración industrial', descripcion: 'Diseño e instalación de sistemas de frío para conservar y almacenar productos.', icono: '❄', tipo: 'Proyecto de refrigeración' },
+  { titulo: 'Mantenimiento técnico', descripcion: 'Diagnóstico, mantención preventiva y reparación de equipos e instalaciones.', icono: '⚙', tipo: 'Mantención preventiva' },
+  { titulo: 'Procesos agroindustriales', descripcion: 'Soluciones de control de temperatura para procesos productivos.', icono: '◈' },
+  { titulo: 'Climatización', descripcion: 'Instalación y asistencia técnica para equipos de climatización.', icono: '≈', tipo: 'Climatización' },
 ];
-const TIPOS = ['Visita técnica','Mantención preventiva','Reparación de equipo','Proyecto de refrigeración','Climatización','Otro'];
-function Marca(){return <Link className="fy-marca" to="/"><span className="fy-emblema" aria-hidden="true">❄</span><span><strong>FRÍO <i>&</i> AGROINDUSTRIA</strong><small>SOLUCIONES TÉCNICAS DESDE CHILLÁN</small></span></Link>}
-function Arrow(){return <span aria-hidden="true">↗</span>}
 
-export default function PortalPublico(){
-  const location = useLocation();
+const pasos = [
+  ['Describe tu necesidad', 'Indica qué equipo tienes, dónde está y en qué podemos ayudarte.'],
+  ['Revisamos tu solicitud', 'Si corresponde, te contactamos para coordinar una evaluación técnica.'],
+  ['Preparamos una propuesta', 'Definimos el alcance y el presupuesto según la evaluación.'],
+];
+
+function Marca() {
+  return (
+    <Link className="fy-marca" to="/" aria-label="Frío y Agroindustria SpA, inicio">
+      <span className="fy-emblema" aria-hidden="true">❄</span>
+      <span><strong>FRÍO <i>&amp;</i> AGROINDUSTRIA</strong><small>FYAG · CHILLÁN</small></span>
+    </Link>
+  );
+}
+
+function Flecha() {
+  return <span aria-hidden="true">↗</span>;
+}
+
+export default function PortalPublico() {
+  const { pathname, search, hash } = useLocation();
+  const esSolicitud = Boolean(useMatch('/solicitar'));
+  const tipoInicial = new URLSearchParams(search).get('servicio');
   const [menu, setMenu] = useState(false);
-  const [enviando,setEnviando] = useState(false);
-  const [folio,setFolio] = useState(null);
-  const [error,setError] = useState('');
-  useEffect(()=>{
-    document.title='Frío y Agroindustria | Refrigeración y servicio técnico';
-    if(location.pathname==='/solicitar' || location.hash){
-      const destino=location.pathname==='/solicitar'?'solicitar':decodeURIComponent(location.hash.slice(1));
-      const frame=window.requestAnimationFrame(()=>document.getElementById(destino)?.scrollIntoView({behavior:'smooth'}));
-      return ()=>window.cancelAnimationFrame(frame);
+  const botonMenu = useRef(null);
+
+  useEffect(() => {
+    document.title = esSolicitud ? 'Solicitar un servicio | Frío y Agroindustria SpA' : 'Frío y Agroindustria SpA | Refrigeración y servicio técnico';
+    const destino = hash.slice(1) || (esSolicitud ? 'solicitar' : '');
+    if (!destino) {
+      window.scrollTo(0, 0);
+      return undefined;
     }
-    window.scrollTo(0,0);
-  },[location.pathname,location.hash]);
+    const frame = window.requestAnimationFrame(() => {
+      const seccion = document.getElementById(destino);
+      seccion?.focus({ preventScroll: true });
+      seccion?.scrollIntoView({ block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [esSolicitud, pathname, search, hash]);
 
-  async function enviar(e){
-    e.preventDefault();if(enviando)return;
-    const data=new FormData(e.currentTarget);
-    const payload={};
-    ['nombre','empresa','email','telefono','comuna','tipo_servicio','descripcion','sitio_web'].forEach(k=>payload[k]=String(data.get(k)||'').trim());
-    payload.acepta_contacto=data.get('acepta_contacto')==='on';
-    setEnviando(true);setError('');
-    try{
-      const res=await fetch('/api/obras/solicitudes/publicas/',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
-      const body=await res.json().catch(()=>({}));
-      if(!res.ok){const campo=Object.entries(body).find(([,v])=>Array.isArray(v));throw new Error(res.status===429?'Demasiadas solicitudes desde esta conexión. Intenta más tarde.':typeof body.detail==='string'?body.detail:campo?`${campo[0]}: ${campo[1].join(', ')}`:'No fue posible registrar la solicitud. Revisa los datos.');}
-      if(!body.id)throw new Error('No se pudo confirmar el registro. Verifica antes de volver a enviar.');
-      setFolio(body.id);
-    }catch(err){setError(err.message||'No fue posible conectar con el servidor.');}
-    finally{setEnviando(false);}
-  }
+  return (
+    <div className="fy-portal">
+      <a className="fy-salto" href="#fy-contenido">Saltar al contenido</a>
+      <header className="fy-cabecera">
+        <div className="fy-ancho fy-header-grid" onKeyDown={(event) => {
+          if (event.key === 'Escape' && menu) {
+            setMenu(false);
+            botonMenu.current?.focus();
+          }
+        }}>
+          <Marca />
+          <button ref={botonMenu} type="button" className="fy-menu" onClick={() => setMenu((abierto) => !abierto)}
+            aria-expanded={menu} aria-controls="fy-navegacion">
+            {menu ? 'Cerrar menú' : 'Menú'} <span aria-hidden="true">☰</span>
+          </button>
+          <nav id="fy-navegacion" className={'fy-navegacion ' + (menu ? 'fy-abierta' : '')} aria-label="Navegación principal"
+            onClick={(event) => { if (event.target.closest('a')) setMenu(false); }}>
+            <Link to="/#servicios">Servicios</Link>
+            <Link to="/#nosotros">Nosotros</Link>
+            <Link to="/#contacto">Contacto</Link>
+            <Link className="fy-pill fy-pill-nav" to="/solicitar">Solicitar servicio <Flecha /></Link>
+          </nav>
+        </div>
+      </header>
 
-  return <div className="fy-portal">
-    <div className="fy-franja">REFRIGERACIÓN INDUSTRIAL · AGROINDUSTRIA · SERVICIO TÉCNICO <span>CHILLÁN, CHILE</span></div>
-    <header className="fy-cabecera"><div className="fy-ancho fy-header-grid">
-      <Marca/>
-      <button type="button" className="fy-menu" onClick={()=>setMenu(v=>!v)} aria-expanded={menu}>{menu?'Cerrar':'Menú'} <span aria-hidden="true">☰</span></button>
-      <nav className={`fy-navegacion ${menu?'fy-abierta':''}`} aria-label="Navegación" onClick={()=>setMenu(false)}>
-        <a href="/#servicios">Servicios</a><a href="/#nosotros">Nosotros</a><a href="/#proceso">Cómo trabajamos</a><a href="/#contacto">Contacto</a>
-        <Link className="fy-ingreso" to="/login">Acceso empleados</Link>
-        <Link className="fy-pill fy-pill-nav" to="/solicitar">Solicitar servicio <Arrow/></Link>
-      </nav>
-    </div></header>
+      <main id="fy-contenido" tabIndex={-1}>
+        <section className="fy-hero">
+          <div className="fy-ancho fy-hero-grid">
+            <div className="fy-hero-texto">
+              <p className="fy-etiqueta fy-etiqueta-clara">Frío y Agroindustria SpA · Chillán</p>
+              <h1>Refrigeración industrial y <em>servicio técnico</em></h1>
+              <p>Desarrollamos proyectos de refrigeración y climatización, y realizamos mantenciones para instalaciones y procesos agroindustriales.</p>
+              <div className="fy-acciones">
+                <Link className="fy-pill fy-pill-principal" to="/solicitar">Solicitar un servicio <Flecha /></Link>
+                <Link className="fy-pill fy-pill-secundario" to="/#servicios">Ver servicios</Link>
+              </div>
+            </div>
+            <div className="fy-visual" aria-hidden="true">
+              <div className="fy-reticula" />
+              <div className="fy-anillo fy-anillo-a" />
+              <div className="fy-anillo fy-anillo-b" />
+              <div className="fy-maquina">
+                <div className="fy-maquina-cabecera"><b className="fy-encendido" /> UNIDAD DE REFRIGERACIÓN</div>
+                <div className="fy-ventiladores"><i /><i /></div>
+                <div className="fy-maquina-base">▰ ▰ ▰ ▰ ▰ ▰</div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-    <main>
-      <section className="fy-hero"><div className="fy-ancho fy-hero-grid">
-        <div className="fy-hero-texto"><span className="fy-etiqueta fy-etiqueta-clara"><span className="fy-luz"/> INGENIERÍA DE REFRIGERACIÓN</span><h1>El frío que tu empresa necesita.<br/><em>La confianza que tu operación merece.</em></h1><p>Soluciones para refrigeración industrial, procesos agroindustriales, mantenimiento y asistencia técnica. Desde Chillán, apoyamos proyectos que necesitan continuidad y precisión.</p><div className="fy-acciones"><Link className="fy-pill fy-pill-principal" to="/solicitar">Solicitar evaluación técnica <Arrow/></Link><a className="fy-pill fy-pill-secundario" href="/#servicios">Explorar servicios</a></div><div className="fy-hero-micro"><span/> Proyectos · Mantención · Servicio en terreno</div></div>
-        <div className="fy-visual" aria-label="Ilustración de equipo de refrigeración industrial"><div className="fy-reticula"/><div className="fy-anillo fy-anillo-a"/><div className="fy-anillo fy-anillo-b"/><div className="fy-maquina"><div className="fy-maquina-cabecera"><b className="fy-encendido"/> UNIDAD DE REFRIGERACIÓN <span>FY / 01</span></div><div className="fy-ventiladores"><i/><i/></div><div className="fy-maquina-base">▰ ▰ ▰ ▰ ▰ ▰</div></div><div className="fy-metrica"><small>CONTROL TÉRMICO</small><strong>OPERACIÓN CONTINUA</strong><span>▂ ▄ ▆ ▅ ▇</span></div><div className="fy-anotacion">FRÍO INDUSTRIAL / SOLUCIONES REALES</div></div>
-      </div></section>
-      <div className="fy-banda"><div className="fy-ancho"><strong>EXPERIENCIA EN</strong><span>Agroindustria</span><span>Cárnica y pesquera</span><span>Lácteos</span><span>Climatización</span></div></div>
-      <section className="fy-seccion fy-ancho" id="servicios"><div className="fy-titulo-fila"><div><span className="fy-etiqueta">01 / NUESTROS SERVICIOS</span><h2>Soluciones para cada<br/><em>necesidad de frío.</em></h2></div><p>Desde una visita de diagnóstico hasta un proyecto de ingeniería. Evaluamos las condiciones de tu instalación antes de recomendar un servicio.</p></div><div className="fy-servicios">{SOLUCIONES.map(([n,titulo,descripcion,icono])=><article key={n} className="fy-servicio"><div className="fy-servicio-encabezado"><span>{n} / 04</span><Arrow/></div><div className="fy-servicio-icono" aria-hidden="true">{icono}</div><h3>{titulo}</h3><p>{descripcion}</p><Link to="/solicitar">Solicitar atención <Arrow/></Link></article>)}</div></section>
-      <section id="nosotros" className="fy-nosotros"><div className="fy-ancho fy-nosotros-grid"><div className="fy-cifra"><span className="fy-etiqueta fy-etiqueta-clara">02 / EXPERIENCIA</span><div>35<small>años</small></div><p>de trayectoria familiar, según la información publicada por la empresa</p><span className="fy-cifra-pie">CHILLÁN · REGIÓN DE ÑUBLE</span></div><div className="fy-nosotros-texto"><span className="fy-etiqueta fy-etiqueta-clara">ACERCA DE FYAG</span><h2>Experiencia que se transforma en soluciones.</h2><p>Frío y Agroindustria desarrolla proyectos, ofrece mantenciones y presta servicios técnicos para diversas áreas productivas. Combinamos evaluación y ejecución en terreno para encontrar respuestas adecuadas a cada instalación.</p><div className="fy-valores"><span><b>01</b> Soluciones según cada necesidad</span><span><b>02</b> Atención técnica especializada</span><span><b>03</b> Mantención y continuidad operacional</span></div></div></div></section>
-      <section id="proceso" className="fy-seccion fy-ancho"><div className="fy-titulo-fila"><div><span className="fy-etiqueta">03 / ASÍ TRABAJAMOS</span><h2>Un proceso claro,<br/><em>de principio a fin.</em></h2></div><p>Te explicamos qué ocurre después de enviar una solicitud. El presupuesto se define según las necesidades y la evaluación.</p></div><div className="fy-pasos">{[
-        ['01','Cuéntanos lo que ocurre','Completa el formulario con el equipo, lugar y necesidad.'],
-        ['02','Evaluamos el caso','Revisamos los antecedentes y coordinamos una visita cuando corresponda.'],
-        ['03','Propuesta y presupuesto','Definimos el alcance y la cotización, según el trabajo requerido.'],
-        ['04','Realizamos el servicio','Con la propuesta aprobada, planificamos y registramos la obra.'],
-      ].map(([n,t,d])=><div key={n}><strong>{n}</strong><span>↗</span><h3>{t}</h3><p>{d}</p></div>)}</div></section>
-      <section id="solicitar" className="fy-contacto-form"><div className="fy-ancho fy-contacto-grid"><div className="fy-contacto-intro"><span className="fy-etiqueta">04 / SOLICITA ATENCIÓN</span><h2>Hablemos de lo<br/><em>que necesitas.</em></h2><p>¿Necesitas mantenimiento, una reparación o evaluar una instalación? Déjanos tus antecedentes para revisar tu solicitud.</p><div className="fy-ventaja"><b>✓</b><div><strong>Sin crear una cuenta</strong><small>Solo solicitamos datos para contactarte.</small></div></div><div className="fy-ventaja"><b>✓</b><div><strong>Presupuesto según evaluación</strong><small>El envío no confirma una visita ni establece un precio.</small></div></div><p className="fy-aclaracion">Prototipo académico de Proyecto Omega. Antes de recibir datos de clientes reales, la empresa debe autorizar su uso y revisar la información de privacidad.</p></div>
-        <div className="fy-form-panel">{folio!==null?<div className="fy-ok" role="status"><b className="fy-ok-icono">✓</b><span className="fy-etiqueta">SOLICITUD RECIBIDA</span><h3>Registro confirmado</h3><p>El número de referencia es <strong>#{folio}</strong>. Guárdalo para una futura consulta. Esta confirmación no constituye una reserva.</p><button type="button" className="fy-pill fy-pill-oscuro" onClick={()=>setFolio(null)}>Crear otra solicitud <Arrow/></button></div>:
-          <form onSubmit={enviar} className="fy-formulario"><div className="fy-form-header"><strong>Solicitud de servicio</strong><span>* Campos obligatorios</span></div><div className="fy-campos"><label>Nombre completo *<input name="nombre" autoComplete="name" minLength="3" maxLength="120" required placeholder="Ej. Ana Pérez"/></label><label>Empresa (opcional)<input name="empresa" maxLength="150" autoComplete="organization" placeholder="Nombre de la empresa"/></label><label>Correo electrónico *<input name="email" type="email" autoComplete="email" required maxLength="254" placeholder="nombre@empresa.cl"/></label><label>Teléfono *<input name="telefono" type="tel" autoComplete="tel" required minLength="8" maxLength="25" placeholder="+56 9 1234 5678"/></label><label>Comuna o ciudad *<input name="comuna" autoComplete="address-level2" required minLength="2" maxLength="100" placeholder="Ej. Chillán"/></label><label>Tipo de atención *<select name="tipo_servicio" defaultValue="" required><option value="" disabled>Selecciona una opción</option>{TIPOS.map(t=><option key={t}>{t}</option>)}</select></label><label className="fy-largo">¿Qué necesitas? *<textarea name="descripcion" rows="4" minLength="15" maxLength="2000" required placeholder="Describe el problema, equipo o proyecto y el lugar donde se requiere la atención."/></label></div><label className="fy-autorizacion"><input type="checkbox" name="acepta_contacto" required/> <span>Autorizo el uso de mis datos para responder a esta solicitud. *</span></label><label className="fy-cebo" aria-hidden="true">No rellenar<input name="sitio_web" tabIndex="-1" autoComplete="off"/></label>{error&&<p className="fy-error" role="alert">{error}</p>}<button type="submit" className="fy-pill fy-pill-oscuro fy-enviar" disabled={enviando}>{enviando?'Enviando...':'Enviar solicitud'} <Arrow/></button><small>La solicitud se registra en el sistema interno de FYAG.</small></form>}</div>
-      </div></section>
-      <section className="fy-contacto-final" id="contacto"><div className="fy-ancho"><div><span className="fy-etiqueta fy-etiqueta-clara">CONTACTO</span><h2>También puedes<br/>hablar con nosotros.</h2></div><div><a href="mailto:contacto@frioyagroindustria.cl">contacto@frioyagroindustria.cl <Arrow/></a><a href="tel:+56981369592">+56 9 8136 9592 <Arrow/></a><a href="tel:+56992869004">+56 9 9286 9004 <Arrow/></a></div></div></section>
-    </main><footer className="fy-pie"><div className="fy-ancho fy-pie-grid"><div><Marca/><p>Refrigeración, agroindustria, climatización y servicio técnico desde Chillán.</p></div><div><a href="/#servicios">Servicios</a><a href="/#proceso">Proceso</a><a href="/#solicitar">Solicitar servicio</a></div><div><Link to="/login">Acceso trabajadores</Link><a href="https://frioyagroindustria.cl" target="_blank" rel="noreferrer">Web actual de la empresa</a></div></div><div className="fy-ancho fy-pie-bottom">Proyecto Omega · Prototipo académico, no es el sitio oficial publicado.</div></footer>
-  </div>;
+        <section className="fy-seccion fy-ancho" id="servicios" tabIndex={-1}>
+          <div className="fy-titulo-fila"><h2>Nuestros servicios</h2></div>
+          <div className="fy-servicios">
+            {servicios.map(({ titulo, descripcion, icono, tipo }) => (
+              <article key={titulo} className="fy-servicio">
+                <span className="fy-servicio-icono" aria-hidden="true">{icono}</span>
+                <h3>{titulo}</h3>
+                <p>{descripcion}</p>
+                <Link to={tipo ? '/solicitar?servicio=' + encodeURIComponent(tipo) : '/solicitar'}
+                  aria-label={'Solicitar atención: ' + titulo}>Solicitar atención <Flecha /></Link>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section id="nosotros" className="fy-nosotros" tabIndex={-1}>
+          <div className="fy-ancho fy-nosotros-grid">
+            <div className="fy-nosotros-texto">
+              <h2>Frío y Agroindustria SpA</h2>
+              <p>Desde Chillán, desarrollamos proyectos y prestamos servicios técnicos a instalaciones y áreas productivas. Evaluamos cada caso para definir el alcance del trabajo.</p>
+            </div>
+            <div className="fy-sectores">
+              <h3>Áreas de trabajo</h3>
+              <ul><li>Agroindustria</li><li>Industria cárnica y pesquera</li><li>Lácteos</li><li>Climatización</li></ul>
+            </div>
+          </div>
+        </section>
+
+        <section id="proceso" className="fy-seccion fy-ancho">
+          <div className="fy-titulo-fila"><h2>Cómo solicitar un servicio</h2></div>
+          <ol className="fy-pasos">
+            {pasos.map(([titulo, descripcion]) => <li key={titulo}><h3>{titulo}</h3><p>{descripcion}</p></li>)}
+          </ol>
+        </section>
+
+        <section id="solicitar" className="fy-contacto-form" tabIndex={-1} aria-labelledby="fy-solicitar-titulo">
+          <div className="fy-ancho fy-contacto-grid">
+            <div className="fy-contacto-intro">
+              <h2 id="fy-solicitar-titulo">Solicita un servicio</h2>
+              <p>Cuéntanos qué necesitas y cómo contactarte. No hace falta crear una cuenta.</p>
+              <p>Enviar el formulario registra tu solicitud. La visita y el presupuesto se coordinan después de revisar el caso.</p>
+              <p className="fy-aclaracion">Portal de prueba de Proyecto Omega. Utiliza datos de prueba.</p>
+            </div>
+            <FormularioSolicitudPublica tipoInicial={tipoInicial} />
+          </div>
+        </section>
+
+        <section className="fy-contacto-final" id="contacto" tabIndex={-1}>
+          <div className="fy-ancho">
+            <h2>Contacto</h2>
+            <div>
+              <a href="mailto:contacto@frioyagroindustria.cl">contacto@frioyagroindustria.cl <Flecha /></a>
+              <a href="tel:+56981369592">+56 9 8136 9592 <Flecha /></a>
+              <a href="tel:+56992869004">+56 9 9286 9004 <Flecha /></a>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer className="fy-pie">
+        <div className="fy-ancho fy-pie-grid">
+          <div><Marca /><p>Refrigeración, agroindustria, climatización y servicio técnico desde Chillán.</p></div>
+          <div><Link to="/#servicios">Servicios</Link><Link to="/solicitar">Solicitar servicio</Link></div>
+          <div>
+            <a href="https://frioyagroindustria.cl">Sitio web de FYAG</a>
+            <Link className="fy-ingreso" to="/login">Acceso del personal</Link>
+          </div>
+        </div>
+        <p className="fy-ancho fy-pie-bottom">Proyecto Omega · Portal de prueba</p>
+      </footer>
+    </div>
+  );
 }
