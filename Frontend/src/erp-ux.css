@@ -1,0 +1,60 @@
+.omega-erp {
+  --omega-focus: #087e76;
+  --omega-focus-dark: #70efd6;
+  --omega-danger-ink: #a32338;
+  --omega-danger-bg: #fff0f2;
+  --omega-danger-border: #e9aab6;
+}
+
+.omega-erp .nav-item { text-decoration: none; }
+.omega-erp .nav-list { scroll-padding-inline: 5px; }
+.omega-erp .nav-item:focus-visible { outline: 3px solid var(--omega-focus-dark); outline-offset: -3px; }
+.omega-erp :is(.btn, .form-control, .omega-scroll-region, .opc-btn, .close):focus-visible {
+  outline: 3px solid var(--omega-focus);
+  outline-offset: 2px;
+}
+.omega-erp .omega-skip-link {
+  position: fixed;
+  inset: 8px auto auto 8px;
+  transform: translateY(calc(-100% - 12px));
+  z-index: 20;
+  background: white;
+  color: var(--navy);
+  border: 2px solid var(--omega-focus);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-weight: 750;
+}
+.omega-erp .omega-skip-link:focus { transform: none; }
+.omega-erp .omega-mobile-logout { display: none; }
+
+.omega-erp :is(.btn.danger, .opc-btn.omega-danger) {
+  background: var(--omega-danger-bg);
+  border-color: var(--omega-danger-border);
+  color: var(--omega-danger-ink);
+  box-shadow: none;
+}
+.omega-erp :is(.btn.danger, .opc-btn.omega-danger):hover:not(:disabled) { background: #fce0e5; }
+.omega-erp .omega-scroll-region { max-width: 100%; overflow-x: auto; }
+
+.omega-modal {
+  margin: auto;
+  max-width: calc(100% - 32px);
+  max-height: min(91dvh, 850px);
+  overscroll-behavior: contain;
+}
+.omega-modal::backdrop { background: rgb(8 23 42 / 66%); }
+.omega-modal .modal-header { gap: 12px; }
+.omega-modal .close { flex: 0 0 44px; height: 44px; }
+.omega-modal h2 { overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .omega-erp .omega-mobile-logout { display: inline-flex; }
+  .omega-erp :is(.content, .omega-modal) .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .omega-erp :is(.content, .omega-modal) :is(input, select, textarea).form-control:not(.omega-dash *) {
+    font-size: 16px;
+  }
+  .omega-erp :is(.content, .omega-modal) .form-field { min-width: 0; }
+  .omega-modal { max-width: calc(100% - 20px); padding: 16px; }
+  .omega-modal .modal-footer .btn { flex: 1 1 auto; white-space: normal; }
+}

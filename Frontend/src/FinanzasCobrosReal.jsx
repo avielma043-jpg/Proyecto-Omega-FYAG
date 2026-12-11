@@ -322,8 +322,9 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
             <form onSubmit={handleRegistrarPago}>
               <div className="form-grid">
                 <div className="form-field">
-                  <label>Tipo de pago *</label>
+                  <label htmlFor="cobro-tipo">Tipo de pago *</label>
                   <select
+                    id="cobro-tipo"
                     className="form-control"
                     value={tipoPago}
                     disabled={!puedeOperar}
@@ -338,9 +339,10 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
                 </div>
 
                 <div className="form-field">
-                  <label>Monto a registrar (CLP) *</label>
+                  <label htmlFor="cobro-monto">Monto a registrar (CLP) *</label>
                   <input
                     className="form-control"
+                    id="cobro-monto"
                     type="number"
                     min="1"
                     step="1"
@@ -354,9 +356,10 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
                 </div>
 
                 <div className="form-field">
-                  <label>Fecha del pago *</label>
+                  <label htmlFor="cobro-fecha">Fecha del pago *</label>
                   <input
                     className="form-control"
+                    id="cobro-fecha"
                     name="fecha_pago"
                     type="date"
                     defaultValue={hoy()}
@@ -366,8 +369,8 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
                 </div>
 
                 <div className="form-field">
-                  <label>Medio de pago *</label>
-                  <select className="form-control" name="medio_pago" defaultValue="TRANSFERENCIA" disabled={!puedeOperar}>
+                  <label htmlFor="cobro-medio">Medio de pago *</label>
+                  <select className="form-control" id="cobro-medio" name="medio_pago" defaultValue="TRANSFERENCIA" disabled={!puedeOperar}>
                     <option value="TRANSFERENCIA">Transferencia Electrónica</option>
                     <option value="EFECTIVO">Efectivo</option>
                     <option value="CHEQUE">Cheque</option>
@@ -376,9 +379,10 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
                 </div>
 
                 <div className="form-field">
-                  <label>Referencia del comprobante (opcional)</label>
+                  <label htmlFor="cobro-referencia">Referencia del comprobante (opcional)</label>
                   <input
                     className="form-control"
+                    id="cobro-referencia"
                     name="referencia_comprobante"
                     disabled={!puedeOperar}
                     maxLength="100"
@@ -399,7 +403,7 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
 
           {detalleCuenta && <h4 className="fin-historial-titulo">Historial de pagos</h4>}
           {detalleCuenta?.pagos.length ? (
-            <div className="table-scroll">
+            <div className="table-scroll omega-scroll-region" role="region" aria-label="Historial de cobros" tabIndex={0}>
               <table className="data-table">
                 <thead>
                   <tr>
@@ -425,7 +429,7 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
                         {puedeGestionar && p.estado === 'ACTIVO' && (
                           <button
                             type="button"
-                            className="btn tiny subtle"
+                            className="btn tiny danger"
                             disabled={!puedeOperar}
                             onClick={() => {
                               setAnulandoPagoId(p.id);
@@ -440,6 +444,7 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
                             <p>Se anulará el pago de {money(p.monto)} de la obra #{itemElegido.id} y su importe volverá al saldo pendiente.</p>
                             <input
                               className="form-control"
+                              aria-label="Motivo de anulación (mínimo 5 caracteres)"
                               placeholder="Motivo de anulación (mín. 5 caracteres)"
                               value={motivoAnulacion}
                               disabled={!puedeOperar}
@@ -449,7 +454,7 @@ export default function FinanzasCobrosReal({ obraInicial = null, onAprobar, apro
                             <div className="fin-acciones" style={{ marginTop: 4 }}>
                               <button
                                 type="button"
-                                className="btn tiny primary"
+                                className="btn tiny danger"
                                 disabled={!puedeOperar || motivoAnulacion.trim().length < 5}
                                 onClick={() => handleAnularPago(p.id)}
                               >

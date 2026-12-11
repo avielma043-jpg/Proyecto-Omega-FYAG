@@ -314,7 +314,7 @@ export default function PagosComprasPanel({ documentos, cargandoDocumentos, erro
                     {!resumen.pagos.length ? (
                       <p>Aún no hay pagos registrados.</p>
                     ) : (
-                      <div className="opc-table-wrap">
+                      <div className="opc-table-wrap omega-scroll-region" role="region" aria-label="Historial de pagos a proveedores" tabIndex={0}>
                         <table className="opc-table">
                           <thead>
                             <tr>
@@ -344,7 +344,7 @@ export default function PagosComprasPanel({ documentos, cargandoDocumentos, erro
                                   {puedeGestionar && item.estado === 'ACTIVO' && (
                                     <button
                                       type="button"
-                                      className="opc-btn"
+                                      className="opc-btn omega-danger"
                                       disabled={!puedeOperar}
                                       onClick={() => {
                                         setAnulandoId(item.id);
@@ -368,7 +368,7 @@ export default function PagosComprasPanel({ documentos, cargandoDocumentos, erro
                                       </label>
                                       <button
                                         type="button"
-                                        className="opc-btn"
+                                        className="opc-btn omega-danger"
                                         disabled={!puedeOperar || motivo.trim().length < 5}
                                         onClick={() => anular(item.id)}
                                       >

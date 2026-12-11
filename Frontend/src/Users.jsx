@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PageHeading, Tag, FormField } from './ui';
+import { PageHeading, Tag, FormField, Modal } from './ui';
 import './usuarios-simples.css';
 // OMEGA_USUARIOS_SIMPLIFICADOS
 import { createUser, editUser } from './api';
@@ -61,8 +61,7 @@ export default function Users({ role, users, roles, loading, error, refreshUsers
       <button className="btn ghost" onClick={refreshUsers} disabled={loading || saving}>↻ Actualizar</button>
       <button className="btn primary" onClick={()=>{setSelected({type:'create'});setSubmitError('')}} disabled={loading || saving || !allowedRoles.length}>+ Crear usuario</button>
     </>}/>
-    {formAllowed&&<section className="card omega-usuario-form" role="region" aria-label={create ? 'Crear usuario' : 'Editar usuario'}>
-      <div className="page-heading"><h3>{create ? 'Crear usuario' : `Editar usuario · ${item?.username || ''}`}</h3><button type="button" className="btn ghost" disabled={saving} onClick={()=>setSelected(null)}>Cerrar</button></div>
+    {formAllowed&&<Modal title={create ? 'Crear usuario' : `Editar usuario · ${item?.username || ''}`} busy={saving} onClose={() => setSelected(null)}>
       <form onSubmit={submit} key={create?'new':item?.id_usuario}>
         <div className="form-grid">
           <FormField label="Usuario"><input className="form-control" name="username" defaultValue={item?.username||''} disabled={editing} required maxLength={150}/></FormField>
@@ -82,11 +81,11 @@ export default function Users({ role, users, roles, loading, error, refreshUsers
         {submitError&&<div className="error-banner" role="alert">{submitError}</div>}
         <div className="modal-footer"><button type="button" className="btn ghost" disabled={saving} onClick={()=>setSelected(null)}>Cancelar</button><button className="btn primary" disabled={saving || loading}>{saving?'Guardando…':create?'Crear usuario':'Guardar cambios'}</button></div>
       </form>
-    </section>}
+    </Modal>}
     <div className="card"><div className="toolbar"><input className="form-control search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar por usuario, RUT o rol" aria-label="Buscar usuarios"/><span className="helper">{users.length} usuarios registrados</span></div>
       {loading&&<div className="test-banner" role="status">Cargando usuarios y roles…</div>}
       {error&&<div className="error-banner" role="alert">{error} Pulsa «Actualizar» para volver a intentar.</div>}
-      <div className="table-wrap omega-usuarios-tabla">
+      <div className="table-wrap omega-usuarios-tabla omega-scroll-region" role="region" aria-label="Tabla de usuarios" tabIndex={0}>
         <table className="data-table">
           <thead><tr><th>Usuario</th><th>RUT</th><th>Email</th><th>Perfil</th><th>Estado</th><th>Acciones</th></tr></thead>
           <tbody>

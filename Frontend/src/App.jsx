@@ -8,7 +8,7 @@ import Technician from './Technician';
 import { login, getRoles, getUsers, listResult } from './api';
 import { useAuthStore } from "./stores/useAuthStore";
 import InventoryReal from "./InventoryReal";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import ObrasReal from "./ObrasReal";
 import PurchasesReal from "./PurchasesReal";
 import DashboardReal from "./DashboardReal";
@@ -16,6 +16,7 @@ import ClientesFinanzasReal from "./ClientesFinanzasReal";
 import ReportesReal from "./ReportesReal";
 import SolicitudesReal from "./SolicitudesReal";
 import "./omega-experiencia-unificada.css";
+import "./erp-ux.css";
 
 const defaultUsersState = { users: [], roles: [], status: 'idle', error: '' };
 const invalidRoleMessage = 'Tu cuenta no tiene un perfil válido. Contacta al administrador.';
@@ -680,7 +681,8 @@ export default function App() {
 
   return (
     <>
-      <div className="layout">
+      <div className="layout omega-erp">
+        <a className="omega-skip-link" href="#omega-main-content">Saltar al contenido</a>
         <aside className="sidebar">
           <Brand />
 
@@ -688,24 +690,25 @@ export default function App() {
 
           <nav className="nav-list" aria-label="Módulos del ERP">
             {LINKS.filter((l) => can(l.id)).map((l) => (
-              <button
+              <Link
                 key={l.id}
                 className={`nav-item ${nav === l.id ? "active" : ""}`}
-                onClick={() => go(l.id)}
-                title={l.label}
+                to={`/${l.id}`}
+                aria-current={nav === l.id ? "page" : undefined}
               >
-                <span className="glyph">{l.icon}</span>
+                <span className="glyph" aria-hidden="true">{l.icon}</span>
                 <span className="nav-label">{l.label}</span>
-              </button>
+              </Link>
             ))}
             {can('solicitudes') && (
-              <button
+              <Link
                 className={`nav-item ${nav === "solicitudes" ? "active" : ""}`}
-                onClick={() => go("solicitudes")}
+                to="/solicitudes"
+                aria-current={nav === "solicitudes" ? "page" : undefined}
               >
-                <span className="glyph">✉</span>
+                <span className="glyph" aria-hidden="true">✉</span>
                 <span className="nav-label">Solicitudes de servicio</span>
-              </button>
+              </Link>
             )}
           </nav>
 
@@ -740,10 +743,11 @@ export default function App() {
               <button className="btn primary sm" onClick={() => navigate("/tech")}>
                 Portal técnico
               </button>
+              <button type="button" className="btn ghost sm omega-mobile-logout" onClick={logout}>Cerrar sesión</button>
             </div>
           </header>
 
-          <main className="content" key={nav}>
+          <main className="content" id="omega-main-content" tabIndex={-1} key={nav}>
             {avisoPermisos}
             {nav === "security" ? (
               auth ? (
@@ -797,7 +801,7 @@ export default function App() {
       </div>
 
       {toastData && (
-        <div className={`fixed-toast ${toastData.isError ? "error" : ""}`} role="status">
+        <div className={`fixed-toast ${toastData.isError ? "error" : ""}`} role={toastData.isError ? "alert" : "status"}>
           {toastData.message}
         </div>
       )}

@@ -135,7 +135,7 @@ export default function ContactosEntidad({ tipo, entidad, editable, cerrar }) {
       )}
       {!cargando && !errorCarga && (
         contactos.length ? (
-          <div className="table-scroll">
+          <div className="table-scroll omega-scroll-region" role="region" aria-label="Tabla de contactos" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>{campos.map(({ nombre, etiqueta }) => <th key={nombre}>{etiqueta}</th>)}
@@ -149,7 +149,7 @@ export default function ContactosEntidad({ tipo, entidad, editable, cerrar }) {
                     {editable && (
                       <td>
                         <button type="button" className="btn ghost tiny" disabled={!puedeOperar} onClick={() => abrir(contacto)}>Editar contacto</button>
-                        <button type="button" className="btn ghost tiny" disabled={!puedeOperar} onClick={() => eliminar(contacto)}>Eliminar contacto</button>
+                        <button type="button" className="btn danger tiny" disabled={!puedeOperar} onClick={() => eliminar(contacto)}>Eliminar contacto</button>
                       </td>
                     )}
                   </tr>
